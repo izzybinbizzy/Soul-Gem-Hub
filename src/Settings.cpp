@@ -75,10 +75,10 @@ namespace Plugin
 			s.starGem ? "the gem" : "the metal", who, back.empty() ? "none" : back, s.modelLights ? "kept" : "put out", moved.empty() ? "none" : moved, off.empty() ? "none" : off, lines);
 	}
 
-	// written beside the file and moved over it (as Dynamic Wards and Illuminated save theirs): a crash or a full disk mid-write
-	// leaves the old file, never half of one. One save at a time, each with its own snapshot
 	bool SettingsUnread() noexcept { return gUnread.load(std::memory_order_relaxed); }
 
+	// written beside the file and moved over it (as Dynamic Wards and Illuminated save theirs): a crash or a full disk mid-write
+	// leaves the old file, never half of one. One save at a time, each with its own snapshot
 	bool SaveSettings()
 	{
 		if (gUnread) {

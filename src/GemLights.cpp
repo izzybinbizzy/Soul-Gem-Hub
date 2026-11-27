@@ -1152,9 +1152,11 @@ namespace Plugin
 			bool                                       relit{ false };   // placed in a cell again: its owner may have put a light back in the place we took it from
 			bool                                       hadModel{ false };
 		};
-		std::unordered_map<RE::FormID, TrackedGem> gNearGems;           // the main thread's
-		std::unordered_map<RE::FormID, TrackedGem> gGiveBackAfterLoad;  // main thread: gems whose put-out light was still being removed at a pre-load
-		constexpr int                              kLooksAtLoad = 2;
+		std::unordered_map<RE::FormID, TrackedGem> gNearGems;  // the main thread's
+		// main thread: gems whose put-out light was still being removed at a pre-load - only those lights and the gem's 3D by address,
+		// so no 3D of the old world is held past the load
+		std::unordered_map<RE::FormID, std::pair<const RE::NiAVObject*, TrackedGem>> gGiveBackAfterLoad;
+		constexpr int                                                                kLooksAtLoad = 2;
 		// a gem whose load event came before its model is looked for this many looks more, then left to the next walk
 		constexpr int kWaitLooks = 300;
 		int           gWaitLooks = 0;
@@ -2105,9 +2107,10 @@ namespace Plugin
 	{
 		// the save did not load: the old world stays, and a light whose removal was queued at the pre-load has gone by now
 		auto* scene = a_loaded ? nullptr : RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
-		for (auto& [id, gem] : gGiveBackAfterLoad) {
+		for (auto& [id, waiting] : gGiveBackAfterLoad) {
+			auto& [seen, gem] = waiting;
 			const auto* ref = scene ? RE::TESForm::LookupByID<RE::TESObjectREFR>(id) : nullptr;
-			if (ref && ref->Is3DLoaded() && ref->Get3D() == gem.root.get()) {
+			if (ref && ref->Is3DLoaded() && ref->Get3D() == seen) {
 				static_cast<void>(GiveBack(gem, scene));
 			}
 		}
@@ -2126,7 +2129,10 @@ namespace Plugin
 		for (auto& [id, gem] : gNearGems) {
 			const auto* ref = a_saveLoading ? RE::TESForm::LookupByID<RE::TESObjectREFR>(id) : nullptr;
 			if (scene && ref && ref->Is3DLoaded() && ref->Get3D() == gem.root.get() && GiveBack(gem, scene)) {
-				gGiveBackAfterLoad.emplace(id, std::move(gem));
+				const RE::NiAVObject* seen = gem.root.get();
+				gem.root.reset();
+				gem.others.clear();
+				gGiveBackAfterLoad.emplace(id, std::pair{ seen, std::move(gem) });
 			}
 		}
 		gNearGems.clear();
