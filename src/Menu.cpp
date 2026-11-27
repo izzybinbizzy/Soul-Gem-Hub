@@ -279,6 +279,10 @@ namespace Plugin
 		void RenderPage()
 		{
 			MenuStyle::Page page;
+			// the settings file held unread: a change works this session and is not saved, and the player is told so here as in the log
+			if (SettingsUnread()) {
+				MenuStyle::Warning(T(MenuStyle::kUnreadNotice));
+			}
 
 			Header(Icon::kGem, T("Soul Gem Lighting"));
 			TextColored(kMuted, "%s", Fill(T("Lighting: Automatic - {}"), T(LightingName(LightingFound()))).c_str());

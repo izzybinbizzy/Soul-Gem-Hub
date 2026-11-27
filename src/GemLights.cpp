@@ -1152,7 +1152,8 @@ namespace Plugin
 			bool                                       relit{ false };   // placed in a cell again: its owner may have put a light back in the place we took it from
 			bool                                       hadModel{ false };
 		};
-		std::unordered_map<RE::FormID, TrackedGem> gNearGems;  // the main thread's
+		std::unordered_map<RE::FormID, TrackedGem> gNearGems;           // the main thread's
+		std::unordered_map<RE::FormID, TrackedGem> gGiveBackAfterLoad;  // main thread: gems whose put-out light was still being removed at a pre-load
 		constexpr int                              kLooksAtLoad = 2;
 		// a gem whose load event came before its model is looked for this many looks more, then left to the next walk
 		constexpr int kWaitLooks = 300;
@@ -1801,7 +1802,7 @@ namespace Plugin
 			{
 				const std::string_view menu = a_event ? a_event->menuName.c_str() : "";
 				if (a_event && a_event->opening && menu == RE::MainMenu::MENU_NAME) {
-					static_cast<void>(Later("main menu", []() { DropGemLights(); }));
+					static_cast<void>(Later("main menu", []() { DropGemLights(false); }));
 				} else if (a_event && !a_event->opening && menu == RE::LoadingMenu::MENU_NAME) {
 					static_cast<void>(Later("loading screen", []() {
 						DropAll(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]);
@@ -2100,16 +2101,32 @@ namespace Plugin
 		RequestLook(true);
 	}
 
-	void DropGemLights()
+	void SaveLoadEnded(bool a_loaded)
+	{
+		// the save did not load: the old world stays, and a light whose removal was queued at the pre-load has gone by now
+		auto* scene = a_loaded ? nullptr : RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
+		for (auto& [id, gem] : gGiveBackAfterLoad) {
+			const auto* ref = scene ? RE::TESForm::LookupByID<RE::TESObjectREFR>(id) : nullptr;
+			if (ref && ref->Is3DLoaded() && ref->Get3D() == gem.root.get()) {
+				static_cast<void>(GiveBack(gem, scene));
+			}
+		}
+		gGiveBackAfterLoad.clear();
+	}
+
+	void DropGemLights(bool a_saveLoading)
 	{
 		auto* scene = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
 		DropAll(scene);
-		// the old world still stands here: another mod's lights we put out go back to their gems first, so a save that then fails
-		// to load (the old world stays) leaves none of them dark; on a load that works they go with their gems
+		gGiveBackAfterLoad.clear();
+		// a save loading: the old world still stands here, so another mod's lights we put out go back to their gems first, and a save
+		// that then fails to load (the old world stays) leaves none of them dark; on a load that works they go with their gems. A light
+		// whose removal is still queued cannot be added again this frame: its gem waits for the load's end (SaveLoadEnded). At the main
+		// menu or a new game the old world is going: nothing is given back
 		for (auto& [id, gem] : gNearGems) {
-			const auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(id);
-			if (scene && ref && ref->Is3DLoaded() && ref->Get3D() == gem.root.get()) {
-				static_cast<void>(GiveBack(gem, scene));
+			const auto* ref = a_saveLoading ? RE::TESForm::LookupByID<RE::TESObjectREFR>(id) : nullptr;
+			if (scene && ref && ref->Is3DLoaded() && ref->Get3D() == gem.root.get() && GiveBack(gem, scene)) {
+				gGiveBackAfterLoad.emplace(id, std::move(gem));
 			}
 		}
 		gNearGems.clear();

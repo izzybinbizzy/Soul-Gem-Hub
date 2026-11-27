@@ -77,10 +77,15 @@ namespace Plugin
 
 	// written beside the file and moved over it (as Dynamic Wards and Illuminated save theirs): a crash or a full disk mid-write
 	// leaves the old file, never half of one. One save at a time, each with its own snapshot
+	bool SettingsUnread() noexcept { return gUnread.load(std::memory_order_relaxed); }
+
 	bool SaveSettings()
 	{
 		if (gUnread) {
-			SKSE::log::warn("settings: not saved - {} was not read whole this session", kPath);
+			static std::atomic_bool told{ false };
+			if (!told.exchange(true)) {
+				SKSE::log::warn("settings: not saved this session - {} was not read whole", kPath);
+			}
 			return false;
 		}
 		static std::mutex  writing;

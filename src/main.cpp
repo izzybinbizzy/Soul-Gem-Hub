@@ -73,10 +73,11 @@ namespace
 			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
 		case SKSE::MessagingInterface::kNewGame:
-			DropGemLights();     // the gems they hang on are the old game's
-			FrameCost::Reset();  // the worst times start again with each game
+			DropGemLights(a_msg->type == SKSE::MessagingInterface::kPreLoadGame);  // the gems they hang on are the old game's
+			FrameCost::Reset();                                                    // the worst times start again with each game
 			break;
 		case SKSE::MessagingInterface::kPostLoadGame:
+			SaveLoadEnded(a_msg->data != nullptr);
 			LookAfterLoad();
 			break;
 		default:
