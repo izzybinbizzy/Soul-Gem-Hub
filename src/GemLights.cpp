@@ -170,7 +170,8 @@ namespace Plugin
 			using enum std::filesystem::directory_options;
 			for (std::filesystem::recursive_directory_iterator it(root, skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
 				std::error_code fileEc;  // one file that cannot be looked at must not end the walk
-				if (!it->is_regular_file(fileEc) || LowerExtension(it->path()) != L".json") {
+				// exactly as Light Placer takes a file (its Manager.cpp: an exact ".json"): a ".JSON" it never reads lights no gem
+				if (!it->is_regular_file(fileEc) || it->path().extension() != L".json") {
 					continue;
 				}
 				std::ifstream in(it->path(), std::ios::binary);
@@ -2101,8 +2102,17 @@ namespace Plugin
 
 	void DropGemLights()
 	{
-		DropAll(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]);
-		gNearGems.clear();  // the old game's: nothing to give back, every light on them is gone with them
+		auto* scene = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
+		DropAll(scene);
+		// the old world still stands here: another mod's lights we put out go back to their gems first, so a save that then fails
+		// to load (the old world stays) leaves none of them dark; on a load that works they go with their gems
+		for (auto& [id, gem] : gNearGems) {
+			const auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(id);
+			if (scene && ref && ref->Is3DLoaded() && ref->Get3D() == gem.root.get()) {
+				static_cast<void>(GiveBack(gem, scene));
+			}
+		}
+		gNearGems.clear();
 		gDisplaysAgain.clear();
 		gDarkDisplays.clear();
 		gTrackedNow = 0;

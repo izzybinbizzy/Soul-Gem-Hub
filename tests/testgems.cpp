@@ -9,6 +9,7 @@
 #include "FloorLightChecks.h"
 #include "GemMath.h"
 #include "Po3TweaksChecks.h"
+#include "SettingsFileChecks.h"
 
 #include <algorithm>
 #include <array>
@@ -40,7 +41,7 @@ namespace
 
 	// the fewest checks a whole run makes (raise it when checks are added; lower it only when checks are removed on purpose)
 	constexpr int kFloor = 285 + 7 + FloorLightChecks::kCount + AdvancedSettingsChecks::kCount + AdvancedSettingsChecks::kTableCount +
-	                       AdvancedSettingsChecks::kShippedCount + Po3TweaksChecks::kCount;
+	                       AdvancedSettingsChecks::kShippedCount + Po3TweaksChecks::kCount + SettingsFileChecks::kCount;
 
 	using namespace Gems;
 
@@ -940,6 +941,7 @@ int main()
 	Advanced();
 	Po3TweaksChecks::Run(Check);  // powerofthree's Tweaks: a form key's two spellings, its ini switch, the verdict, both paths
 	FloorLightChecks::Run(Check);
+	SettingsFileChecks::Run(Check);  // a settings file there but unreadable is never "no file"
 	std::printf("%d passed, %d failed\n", gPassed, gFailed);
 	if (gPassed < kFloor) {
 		std::printf("FAIL: only %d checks ran, under the floor of %d - a test stopped part way\n", gPassed, kFloor);

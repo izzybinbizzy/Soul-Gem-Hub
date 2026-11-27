@@ -6,6 +6,7 @@
 // Settings, read and written by the game-free reader and writer the off-game tests run) under one lock.
 
 #include "Plugin.h"
+#include "SettingsFile.h"
 
 namespace Plugin
 {
@@ -13,8 +14,9 @@ namespace Plugin
 	{
 		constexpr const char* kPath = "Data/SKSE/Plugins/SoulGemHub/Settings.ini";
 
-		std::mutex     gLock;
-		Gems::Settings gS;  // under gLock
+		std::mutex       gLock;
+		Gems::Settings   gS;                // under gLock
+		std::atomic_bool gUnread{ false };  // the file is there and was not read whole: never written over this session
 	}
 
 	// the Advanced Settings file (AdvancedSettings.h): the fine values the menu does not show, read once here before any light is made - the
@@ -35,10 +37,16 @@ namespace Plugin
 
 	void LoadSettings()
 	{
-		std::ifstream  in(kPath);
-		Gems::Settings read;
-		bool           whoMoved = false;
-		const auto     lines = Gems::ReadSettings(in, read, &whoMoved);
+		// a file that is there and could not be read whole keeps the defaults for this session and is never written over
+		const auto file = SettingsFile::Whole(kPath);
+		if (file.Unreadable()) {
+			gUnread = true;
+			SKSE::log::warn("settings: {} is there but {}: the defaults are used this session and the file is left as it is", kPath, file.why);
+		}
+		std::istringstream in(file.text);
+		Gems::Settings     read;
+		bool               whoMoved = false;
+		const auto         lines = Gems::ReadSettings(in, read, &whoMoved);
 		if (whoMoved) {
 			SKSE::log::info("settings: the file held the old default of whose light (another mod's lights) with no pick of the player's - it moves to our lights");
 		}
@@ -71,6 +79,10 @@ namespace Plugin
 	// leaves the old file, never half of one. One save at a time, each with its own snapshot
 	bool SaveSettings()
 	{
+		if (gUnread) {
+			SKSE::log::warn("settings: not saved - {} was not read whole this session", kPath);
+			return false;
+		}
 		static std::mutex  writing;
 		std::scoped_lock   w{ writing };
 		std::ostringstream out;

@@ -115,6 +115,13 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 		SKSE::log::info("Illuminated - Soul Gem Hub {} - every soul gem glows in its own color, on any lighting", ver);
 	} catch (...) {
 	}
-	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
+	// a refused listener means no moment ever comes and no gem is lit: the log says so rather than the plugin idling without a word
+	const auto* messaging = SKSE::GetMessagingInterface();
+	if (!messaging || !messaging->RegisterListener(OnMessage)) {
+		try {
+			SKSE::log::critical("SKSE's messages could not be listened to: no soul gem is lit this session");
+		} catch (...) {
+		}
+	}
 	return true;
 }
