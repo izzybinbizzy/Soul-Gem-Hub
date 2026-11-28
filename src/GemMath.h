@@ -1411,4 +1411,36 @@ namespace Gems
 			a_out << "HandBack=" << mod << '\n';
 		}
 	}
+
+	// the bytes of a file read piece by piece that lie in one window (a_from, for a_size): a texture's one mip, so the rest of the file
+	// is never kept. Pieces come in file order; one that leaves a gap stops the window filling, and a window not full is no read
+	class ByteWindow
+	{
+	public:
+		void Open(std::size_t a_from, std::size_t a_size)
+		{
+			from = a_from;
+			size = a_size;
+			bytes.clear();
+			bytes.reserve(a_size);
+		}
+
+		void Take(std::span<const std::uint8_t> a_piece, std::size_t a_at)
+		{
+			const auto lo = (std::max)(a_at, from);
+			const auto hi = (std::min)(a_at + a_piece.size(), from + size);
+			if (lo >= hi || lo != from + bytes.size()) {
+				return;
+			}
+			bytes.insert(bytes.end(), a_piece.begin() + static_cast<std::ptrdiff_t>(lo - a_at), a_piece.begin() + static_cast<std::ptrdiff_t>(hi - a_at));
+		}
+
+		[[nodiscard]] bool                              Full() const noexcept { return size > 0 && bytes.size() == size; }
+		[[nodiscard]] const std::vector<std::uint8_t>& Bytes() const noexcept { return bytes; }
+
+	private:
+		std::size_t               from{ 0 };
+		std::size_t               size{ 0 };
+		std::vector<std::uint8_t> bytes;
+	};
 }

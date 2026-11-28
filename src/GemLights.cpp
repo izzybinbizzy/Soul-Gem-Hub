@@ -39,6 +39,11 @@
 
 #include <DirectXTex.h>
 #include <nlohmann/json.hpp>
+#include <cstring>
+#include <new>
+#include <optional>
+#include <span>
+#include <stdexcept>
 #include <utility>
 
 namespace Plugin
@@ -353,33 +358,122 @@ namespace Plugin
 			return material && material->textureSet ? material->textureSet->GetTexturePath(RE::BSTextureSet::Textures::kDiffuse) : nullptr;
 		}
 
-		// The pixels of a texture into a_sum: a mip level near 64 pixels wide is enough for a mean color, and decoding it costs
-		// little. False when the file cannot be read or decoded.
-		bool AddTexturePixels(const std::string& a_path, Gems::ColorSum& a_sum)
+		// where a texture's decoded mip lies in its file: a mip level near 64 pixels wide is enough for a mean color
+		struct MipPlan
 		{
-			// an 8K texture with nothing packed is about 340 MB: a file past this is no texture a gem wears
-			constexpr std::size_t     kMostBytes = std::size_t{ 512 } << 20;
-			std::vector<std::uint8_t> bytes;
-			bool                      tooBig = false;
-			const bool                opened = ReadGameFile(a_path, "textures", [&](std::span<const std::uint8_t> a_piece) {
-				tooBig = tooBig || bytes.size() + a_piece.size() > kMostBytes;
-				if (!tooBig) {
-					bytes.insert(bytes.end(), a_piece.begin(), a_piece.end());
-				}
-			});
-			if (!opened || tooBig) {
-				return false;
+			DirectX::TexMetadata meta{};
+			std::size_t          width{ 0 }, height{ 0 };
+			std::size_t          from{ 0 }, size{ 0 };  // its bytes in the file
+		};
+
+		// off the DDS header (with its DX10 part when it has one): the mip near 64 pixels wide of the first image. Nothing for a layout
+		// whose stored bytes are not the format DirectXTex reports (a legacy one it expands on load), or anything but a 2D texture
+		[[nodiscard]] std::optional<MipPlan> PlanMip(std::span<const std::uint8_t> a_head)
+		{
+			MipPlan plan;
+			if (a_head.size() < 128 || FAILED(DirectX::GetMetadataFromDDSMemory(a_head.data(), a_head.size(), DirectX::DDS_FLAGS_NO_LEGACY_EXPANSION, plan.meta)) ||
+				plan.meta.dimension != DirectX::TEX_DIMENSION_TEXTURE2D || plan.meta.depth != 1) {
+				return std::nullopt;
 			}
-			DirectX::TexMetadata  meta{};
-			DirectX::ScratchImage loaded;
-			if (bytes.empty() || FAILED(DirectX::LoadFromDDSMemory(bytes.data(), bytes.size(), DirectX::DDS_FLAGS_NONE, &meta, loaded))) {
-				return false;
-			}
+			// "DDS " and its 124-byte header; the pixel format's four letters at 84 say whether the DX10 part (20 bytes) follows
+			const bool dx10 = a_head.size() >= 88 && a_head[84] == 'D' && a_head[85] == 'X' && a_head[86] == '1' && a_head[87] == '0';
 			std::size_t mip = 0;
-			while (mip + 1 < meta.mipLevels && (meta.width >> mip) > 64) {
+			while (mip + 1 < plan.meta.mipLevels && (plan.meta.width >> mip) > 64) {
 				++mip;
 			}
-			const auto* image = loaded.GetImage(mip, 0, 0);
+			std::size_t offset = dx10 ? 148 : 128;
+			for (std::size_t m = 0; m <= mip; ++m) {
+				std::size_t row = 0, slice = 0;
+				const auto  w = (std::max)(plan.meta.width >> m, std::size_t{ 1 }), h = (std::max)(plan.meta.height >> m, std::size_t{ 1 });
+				if (FAILED(DirectX::ComputePitch(plan.meta.format, w, h, row, slice))) {
+					return std::nullopt;
+				}
+				if (m < mip) {
+					offset += slice;
+				} else {
+					plan.width = w;
+					plan.height = h;
+					plan.from = offset;
+					plan.size = slice;
+				}
+			}
+			return plan;
+		}
+
+		// The pixels of a texture into a_sum: one mip level near 64 pixels wide, read alone - the header first, then only that mip's
+		// bytes - so a texture of any size costs that mip and never the whole file (a 512 MB cap turned large textures away before: the
+		// audit's I20 kind, his rule 1b). A legacy-format texture is read whole, at any size; one whose memory cannot be had says no.
+		// False when the file cannot be read or decoded.
+		bool AddTexturePixels(const std::string& a_path, Gems::ColorSum& a_sum)
+		{
+			constexpr std::size_t     kHeadBytes = 148;  // a DDS header with its DX10 part
+			std::vector<std::uint8_t> head, whole;
+			std::optional<MipPlan>    plan;
+			Gems::ByteWindow          window;
+			bool                      readWhole = false, noMemory = false;
+			std::size_t               at = 0;  // the file offset of the piece in hand
+			const bool                opened = ReadGameFile(a_path, "textures", [&](std::span<const std::uint8_t> a_piece) {
+                try {
+                    auto piece = a_piece;
+                    if (!plan && !readWhole) {
+                        const auto take = (std::min)(kHeadBytes - head.size(), piece.size());
+                        head.insert(head.end(), piece.begin(), piece.begin() + static_cast<std::ptrdiff_t>(take));
+                        at += take;
+                        piece = piece.subspan(take);
+                        if (head.size() < kHeadBytes) {
+                            return;
+                        }
+                        plan = PlanMip(head);
+                        if (plan) {
+                            window.Open(plan->from, plan->size);
+                            window.Take(head, 0);
+                        } else {
+                            readWhole = true;
+                            whole = head;
+                        }
+                    }
+                    if (readWhole) {
+                        whole.insert(whole.end(), piece.begin(), piece.end());
+                    } else {
+                        window.Take(piece, at);
+                    }
+                    at += piece.size();
+                } catch (const std::bad_alloc&) {
+                    noMemory = true;
+                } catch (const std::length_error&) {
+                    noMemory = true;
+                }
+			});
+			if (!opened || noMemory) {
+				return false;
+			}
+			DirectX::ScratchImage loaded;
+			const DirectX::Image* image = nullptr;
+			if (plan) {
+				// the one mip, laid out as DirectXTex holds an image of that format and size
+				if (!window.Full() || FAILED(loaded.Initialize2D(plan->meta.format, plan->width, plan->height, 1, 1))) {
+					return false;
+				}
+				image = loaded.GetImage(0, 0, 0);
+				if (!image || image->slicePitch != window.Bytes().size()) {
+					return false;
+				}
+				std::memcpy(image->pixels, window.Bytes().data(), window.Bytes().size());
+			} else {
+				// a file smaller than a header with its DX10 part, or a legacy layout: decoded whole
+				if (!readWhole) {
+					whole = head;
+				}
+				DirectX::TexMetadata meta{};
+				if (whole.empty() || FAILED(DirectX::LoadFromDDSMemory(whole.data(), whole.size(), DirectX::DDS_FLAGS_NONE, &meta, loaded))) {
+					return false;
+				}
+				std::size_t mip = 0;
+				while (mip + 1 < meta.mipLevels && (meta.width >> mip) > 64) {
+					++mip;
+				}
+				image = loaded.GetImage(mip, 0, 0);
+			}
 			if (!image) {
 				return false;
 			}

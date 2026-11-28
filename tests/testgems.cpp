@@ -54,6 +54,19 @@ namespace
 		CHECK(!SameText("Light", "Lights"));
 		CHECK(Trim("  a b \t") == "a b");
 		CHECK(Trim("   ").empty());
+		// one mip's bytes kept across pieces in file order, nothing outside its window, a gap leaves it not full
+		{
+			const std::array<std::uint8_t, 10> file{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+			ByteWindow                         w;
+			w.Open(3, 4);
+			w.Take(std::span(file).first(5), 0);
+			w.Take(std::span(file).subspan(5), 5);
+			CHECK(w.Full() && w.Bytes() == std::vector<std::uint8_t>{ 3, 4, 5, 6 });
+			ByteWindow gap;
+			gap.Open(3, 4);
+			gap.Take(std::span(file).subspan(5), 5);
+			CHECK(!gap.Full() && gap.Bytes().empty());
+		}
 		CHECK(BareName("Clutter\\SoulGem\\SoulGemGrand01Full.nif") == "soulgemgrand01full.nif");
 		CHECK(BareName("meshes/clutter/soulgem/soulgemblack_full.nif") == "soulgemblack_full.nif");
 		CHECK(BareName("soulgemdb.nif") == "soulgemdb.nif");
