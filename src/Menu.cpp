@@ -131,7 +131,7 @@ namespace Plugin
 			}
 		}
 
-		// New Filled Soul Gems' pink on the filled or on the empty gems (his checklist 574), shown only while it is loaded
+		// New Filled Soul Gems' pink on the filled or on the empty gems, shown only while it is loaded
 		void PinkChoice()
 		{
 			const int                        now = PinkOnEmptyNow() ? 1 : 0;

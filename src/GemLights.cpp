@@ -10,7 +10,7 @@
 // comes from the model its record wears in this load order, so it follows whatever mesh mod wins: Praedy's Soul Gems (Subtle
 // Soul Gems' copies of them too), Rustic Soul Gems (either download), or the game's own gems by their size; a gem mod whose
 // author asked not to be supported stays unlit (GemPermissions.h). Never a static or
-// a museum display that only wears a gem's model (his rule: displays never get lit) - with RE::Light loaded, its light on one
+// a museum display that only wears a gem's model (displays are never lit) - with RE::Light loaded, its light on one
 // is put out.
 //
 // HOW (from what the game announces, on the main thread; nothing runs on a clock): a look runs when a gem's 3D loads or is released,
@@ -402,7 +402,7 @@ namespace Plugin
 
 		// The pixels of a texture into a_sum: one mip level near 64 pixels wide, read alone - the header first, then only that mip's
 		// bytes - so a texture of any size costs that mip and never the whole file (a 512 MB cap turned large textures away before: the
-		// audit's I20 kind, his rule 1b). A legacy-format texture is read whole, at any size; one whose memory cannot be had says no.
+		// audit's I20 kind). A legacy-format texture is read whole, at any size; one whose memory cannot be had says no.
 		// False when the file cannot be read or decoded.
 		bool AddTexturePixels(const std::string& a_path, Gems::ColorSum& a_sum)
 		{
@@ -698,7 +698,7 @@ namespace Plugin
 			if (a_model.empty()) {
 				return std::nullopt;
 			}
-			// the game's own gems keep his set, but for a pack measured on them (Vanilla PBR's set, his order): only this model's row in that
+			// the game's own gems keep their set, but for a pack measured on them (Vanilla PBR's set): only this model's row in that
 			// texture counts there, never a row another model's take left on the texture
 			const auto& named = PrintsOf(a_model);
 			const auto& worn = WornPrintsOf(a_model);
@@ -1936,7 +1936,7 @@ namespace Plugin
 		gRustic = sorted && unsorted ? "both" : sorted ? "Sorted" :
 		                                    unsorted   ? "Unsorted" :
 		                                                 "";
-		// New Filled Soul Gems' pink goes where the menu puts it before any gem's look is read (his checklist 574)
+		// New Filled Soul Gems' pink goes where the menu puts it before any gem's look is read
 		FindPink(dh);
 		gPinkLooks.clear();
 		gPinkSet.clear();

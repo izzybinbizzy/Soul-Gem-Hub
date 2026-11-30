@@ -299,7 +299,7 @@ namespace Gems
 		bool               blackStar{ false };   // a star: the Black Star (its own light switch), else Azura's Star
 		bool               named{ false };       // a named quest gem, on its own model or a plain gem's (its own light switch)
 		std::optional<Rgb> gemRgb{};             // a star: the color of the gem it holds, the "Star light" Gem choice
-		bool               exact{ false };       // a color taken as given (his call, an author's picture): never made richer
+		bool               exact{ false };       // a color taken as given (an author's picture): never made richer
 		std::optional<Rgb> third{};              // a color choice's third side
 	};
 
@@ -330,9 +330,9 @@ namespace Gems
 	// is blue, the grand the pink-purple of CS Lights for Vayura's greater and grand
 	inline constexpr std::array<Rgb, 6> kGameSetRgb{ { { 215, 176, 255 }, { 194, 137, 255 }, { 165, 81, 255 }, { 114, 125, 255 },
 		{ 220, 130, 255 }, { 156, 103, 255 } } };
-	// on ENB and Vanilla the game's greater and grand show baby blue (his call)
+	// on ENB and Vanilla the game's greater and grand show baby blue
 	inline constexpr Rgb kGameBabyBlue{ 137, 207, 240 };
-	// the game's Soul Cairn bowl and chunks, worn as given: the bright pink of CS Lights for Vayura (his call)
+	// the game's Soul Cairn bowl and chunks, worn as given: the bright pink of CS Lights for Vayura
 	inline constexpr Rgb kGameCairnRgb{ 255, 135, 210 };
 
 	// the gems and pieces known by their own model, each in its own textures' color: the named gems' models are Praedy's Soul Gems'
@@ -920,7 +920,7 @@ namespace Gems
 		return it == kHisColors.end() ? nullptr : &*it;
 	}
 
-	// a look takes his call: its first color now, the other kept for the menu's choice; its own glow no longer applies
+	// a look takes the set call: its first color now, the other kept for the menu's choice; its own glow no longer applies
 	// a color that stands over the gem's own glow: its light wears it on every Light color choice
 	inline void WearFixedColor(Look& a_look, const Rgb& a_rgb) noexcept
 	{
@@ -1161,7 +1161,7 @@ namespace Gems
 		return a_s.on && a_s.gems[static_cast<std::size_t>(SwitchOf(a_look))];
 	}
 
-	// where New Filled Soul Gems' pink look goes (his checklist 574 "a"): the menu's pick, else where its installed file puts it
+	// where New Filled Soul Gems' pink look goes: the menu's pick, else where its installed file puts it
 	[[nodiscard]] constexpr bool PinkOnEmpty(std::uint8_t a_pick, bool a_installedOnEmpty) noexcept
 	{
 		return a_pick == 0 ? a_installedOnEmpty : a_pick == 2;
