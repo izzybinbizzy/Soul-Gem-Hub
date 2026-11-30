@@ -61,7 +61,8 @@ namespace
 			w.Open(3, 4);
 			w.Take(std::span(file).first(5), 0);
 			w.Take(std::span(file).subspan(5), 5);
-			CHECK(w.Full() && w.Bytes() == std::vector<std::uint8_t>{ 3, 4, 5, 6 });
+			const std::vector<std::uint8_t> want{ 3, 4, 5, 6 };
+			CHECK(w.Full() && w.Bytes() == want);
 			ByteWindow gap;
 			gap.Open(3, 4);
 			gap.Take(std::span(file).subspan(5), 5);
