@@ -376,7 +376,7 @@ namespace Plugin
 				return std::nullopt;
 			}
 			// "DDS " and its 124-byte header; the pixel format's four letters at 84 say whether the DX10 part (20 bytes) follows
-			const bool dx10 = a_head.size() >= 88 && a_head[84] == 'D' && a_head[85] == 'X' && a_head[86] == '1' && a_head[87] == '0';
+			const bool  dx10 = a_head.size() >= 88 && a_head[84] == 'D' && a_head[85] == 'X' && a_head[86] == '1' && a_head[87] == '0';
 			std::size_t mip = 0;
 			while (mip + 1 < plan.meta.mipLevels && (plan.meta.width >> mip) > 64) {
 				++mip;
@@ -413,36 +413,36 @@ namespace Plugin
 			bool                      readWhole = false, noMemory = false;
 			std::size_t               at = 0;  // the file offset of the piece in hand
 			const bool                opened = ReadGameFile(a_path, "textures", [&](std::span<const std::uint8_t> a_piece) {
-                try {
-                    auto piece = a_piece;
-                    if (!plan && !readWhole) {
-                        const auto take = (std::min)(kHeadBytes - head.size(), piece.size());
-                        head.insert(head.end(), piece.begin(), piece.begin() + static_cast<std::ptrdiff_t>(take));
-                        at += take;
-                        piece = piece.subspan(take);
-                        if (head.size() < kHeadBytes) {
-                            return;
-                        }
-                        plan = PlanMip(head);
-                        if (plan) {
-                            window.Open(plan->from, plan->size);
-                            window.Take(head, 0);
-                        } else {
-                            readWhole = true;
-                            whole = head;
-                        }
-                    }
-                    if (readWhole) {
-                        whole.insert(whole.end(), piece.begin(), piece.end());
-                    } else {
-                        window.Take(piece, at);
-                    }
-                    at += piece.size();
-                } catch (const std::bad_alloc&) {
-                    noMemory = true;
-                } catch (const std::length_error&) {
-                    noMemory = true;
-                }
+				try {
+					auto piece = a_piece;
+					if (!plan && !readWhole) {
+						const auto take = (std::min)(kHeadBytes - head.size(), piece.size());
+						head.insert(head.end(), piece.begin(), piece.begin() + static_cast<std::ptrdiff_t>(take));
+						at += take;
+						piece = piece.subspan(take);
+						if (head.size() < kHeadBytes) {
+							return;
+						}
+						plan = PlanMip(head);
+						if (plan) {
+							window.Open(plan->from, plan->size);
+							window.Take(head, 0);
+						} else {
+							readWhole = true;
+							whole = head;
+						}
+					}
+					if (readWhole) {
+						whole.insert(whole.end(), piece.begin(), piece.end());
+					} else {
+						window.Take(piece, at);
+					}
+					at += piece.size();
+				} catch (const std::bad_alloc&) {
+					noMemory = true;
+				} catch (const std::length_error&) {
+					noMemory = true;
+				}
 			});
 			if (!opened || noMemory) {
 				return false;

@@ -1435,7 +1435,7 @@ namespace Gems
 			bytes.insert(bytes.end(), a_piece.begin() + static_cast<std::ptrdiff_t>(lo - a_at), a_piece.begin() + static_cast<std::ptrdiff_t>(hi - a_at));
 		}
 
-		[[nodiscard]] bool                              Full() const noexcept { return size > 0 && bytes.size() == size; }
+		[[nodiscard]] bool                             Full() const noexcept { return size > 0 && bytes.size() == size; }
 		[[nodiscard]] const std::vector<std::uint8_t>& Bytes() const noexcept { return bytes; }
 
 	private:

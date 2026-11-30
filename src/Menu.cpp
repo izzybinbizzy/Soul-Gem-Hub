@@ -2,7 +2,7 @@
 // Copyright (C) 2026 izzydoingit
 // GPL-3.0-or-later; see LICENSE.txt and the notice at the top of main.cpp.
 //
-// The SKSE Menu Framework page - every setting this mod has (his rule: settings in the SKSE menu only). One page: what was
+// The SKSE Menu Framework page - every setting this mod has (settings live in the SKSE menu only). One page: what was
 // found (the lighting, the gem looks, the gems another light mod lights too, the gem mods waiting on their authors), then the
 // lights' switch, Brightness, Reach, the soft pulse, a switch per gem (the stars' strength and color beside theirs), the color choices, Light color and
 // whose light a gem wears. A change is saved and
@@ -257,7 +257,7 @@ namespace Plugin
 				if (i != kBlack) {
 					continue;
 				}
-				// the stars' strength, and their color while one is lit, beside their switches (his rule: a setting's controls beside it)
+				// the stars' strength, and their color while one is lit, beside their switches (a setting's controls sit beside it)
 				BesideIfRoom(260.0f + CalcTextSize(T("Stars")).x);
 				Percent(T("Stars"), &Gems::Settings::stars, Gems::kStarsMin, Gems::kStarsMax,
 					T("How bright and far Azura's Star and the Black Star shine, on top of Brightness and Reach."));
@@ -379,8 +379,11 @@ namespace Plugin
 			SKSE::log::warn("SKSE Menu Framework is not installed or did not load, so there is no settings page; the settings file still applies");
 			return;
 		}
-		SKSEMenuFramework::SetSection(Translation::MenuName("Illuminated - Soul Gem Hub"));
-		SKSEMenuFramework::AddSectionItem(Translation::MenuName("Settings"), RenderSettings);
+		// on the main thread, where the page names are read off the game's translator
+		Translation::WhenReady([]() {
+			SKSEMenuFramework::SetSection(Translation::MenuName("Illuminated - Soul Gem Hub"));
+			SKSEMenuFramework::AddSectionItem(Translation::MenuName("Settings"), RenderSettings);
+		});
 		SKSE::log::info("settings page added to SKSE Menu Framework {}", SKSEMenuFramework::GetMenuFrameworkVersion());
 	}
 }
