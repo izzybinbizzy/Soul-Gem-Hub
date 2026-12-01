@@ -39,6 +39,7 @@
 
 #include <DirectXTex.h>
 #include <nlohmann/json.hpp>
+#include <cmath>
 #include <cstring>
 #include <new>
 #include <optional>
@@ -1226,12 +1227,52 @@ namespace Plugin
 		// still holds keeps lighting every floor it touched (measured). Light Placer writes a light's culled flag back itself, never the place
 		struct PutOutLight
 		{
-			RE::NiPointer<RE::NiAVObject> object;
-			const RE::BSLight*            queued{ nullptr };  // only compared: the place this took out, while its removal may still be queued
-			bool                          tookOut{ false };
-			bool                          dynamic{ true }, shadow{ false }, portalStrict{ false }, affectLand{ true }, affectWater{ true };
-			bool                          wasOut{ false };
+			RE::NiPointer<RE::NiAVObject>            object;
+			const RE::BSLight*                       queued{ nullptr };  // only compared: the place this took out, while its removal may still be queued
+			bool                                     tookOut{ false };
+			RE::ShadowSceneNode::LIGHT_CREATE_PARAMS made{};                 // the values its place was made with, read off that place
+			const RE::NiAVObject*                    restricted{ nullptr };  // only compared: given back only while it is still above the light
+			bool                                     wasOut{ false };
 		};
+
+		// what ShadowSceneNode::AddLight (106326) made a place from, read back off the place, so the light goes back as the same light:
+		// a shadow light's kind comes from its fov (a spot below pi, a hemisphere below two pi, else all round), a spot keeps the tangent
+		// of its half angle, its falloff and near distance, every shadow light its depth bias and scene graph index (Signatures sheet)
+		[[nodiscard]] RE::ShadowSceneNode::LIGHT_CREATE_PARAMS MadeWith(RE::BSLight* a_place)
+		{
+			RE::ShadowSceneNode::LIGHT_CREATE_PARAMS params{};
+			params.dynamic = a_place->dynamic;
+			params.shadowLight = a_place->IsShadowLight();
+			params.portalStrict = a_place->portalStrict;
+			params.affectLand = a_place->affectLand;
+			params.affectWater = a_place->affectWater;
+			params.neverFades = a_place->lodFade;
+			params.fov = 1.0f;
+			params.falloff = 1.0f;
+			params.nearDistance = 5.0f;
+			params.depthBias = 1.0f;
+			params.lensFlareData = a_place->lensFlareData;
+			if (!params.shadowLight) {
+				return params;  // a plain light's place reads none of the shadow values
+			}
+			auto* shadow = static_cast<RE::BSShadowLight*>(a_place);
+			if (REL::Module::IsVR()) {
+				params.depthBias = shadow->GetVRRuntimeData().shadowBiasScale;
+				params.sceneGraphIndex = shadow->GetVRRuntimeData().sceneGraphIndex;
+			} else {
+				params.depthBias = shadow->GetRuntimeData().shadowBiasScale;
+				params.sceneGraphIndex = shadow->GetRuntimeData().sceneGraphIndex;
+			}
+			if (shadow->GetIsFrustumLight()) {
+				const auto& spot = static_cast<RE::BSShadowFrustumLight*>(shadow)->GetShadowFrustumLightRuntimeData();
+				params.fov = 2.0f * std::atan(spot.semiWidth);
+				params.falloff = spot.falloff;
+				params.nearDistance = spot.nearDistance;
+			} else {
+				params.fov = shadow->GetIsOmniLight() ? RE::NI_TWO_PI : RE::NI_PI;
+			}
+			return params;
+		}
 
 		// a gem reference loaded in the world, known from its load event (or a walk). What other lights hang on it is read when it
 		// loads and once more (kLooksAtLoad), then never again until its model is rebuilt
@@ -1422,11 +1463,8 @@ namespace Plugin
 				if (bs && (a_gem.relit || bs != out->queued)) {
 					out->queued = bs;
 					out->tookOut = true;
-					out->dynamic = bs->dynamic;
-					out->shadow = bs->IsShadowLight();
-					out->portalStrict = bs->portalStrict;
-					out->affectLand = bs->affectLand;
-					out->affectWater = bs->affectWater;
+					out->made = MadeWith(bs);
+					out->restricted = bs->objectNode.get();
 					SceneTakeOff::TakeOff(a_scene, RE::NiPointer<RE::BSLight>(bs));
 				}
 			}
@@ -1448,17 +1486,14 @@ namespace Plugin
 				}
 				// its owner may have put it back itself meanwhile (Light Placer, at the gem's placing): never a second place
 				if (out.tookOut && light && !now) {
-					RE::ShadowSceneNode::LIGHT_CREATE_PARAMS params{};
-					params.dynamic = out.dynamic;
-					params.shadowLight = out.shadow;
-					params.portalStrict = out.portalStrict;
-					params.affectLand = out.affectLand;
-					params.affectWater = out.affectWater;
-					params.neverFades = true;
-					params.fov = 90.0f;
-					params.falloff = 1.0f;
-					params.nearDistance = 5.0f;
-					params.depthBias = 1.0f;
+					auto params = out.made;
+					// its restricted node is held by nothing of ours: passed again only while it is still one of the light's parents
+					for (const RE::NiAVObject* up = light->parent; up && out.restricted; up = up->parent) {
+						if (up == out.restricted) {
+							params.restrictedNode = const_cast<RE::NiAVObject*>(up);
+							break;
+						}
+					}
 					a_scene->AddLight(light, params);
 				}
 				return true;
