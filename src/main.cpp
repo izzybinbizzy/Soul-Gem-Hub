@@ -27,7 +27,6 @@
 
 #include "Plugin.h"
 
-#include "FloorLightFix.h"
 #include "FrameCost.h"
 #include "Po3Tweaks.h"
 #include "RuntimeGuard.h"
@@ -95,19 +94,13 @@ namespace
 
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
-	// the trampoline holds only the shared Floor Light Fix's two call hooks (every hook of ours is a vtable slot), which write only on
-	// Skyrim 1.6.1170, so any other game asks for none; a new call hook adds its own 14 bytes here (trampoline check.py counts them)
+	// no trampoline: every hook of ours is a vtable slot; a call hook would ask for its own 14 bytes here (trampoline check.py counts them)
 	SKSE::InitInfo info{};
-	const bool     ae1170 = !REL::Module::IsVR() && REL::Module::get().version() == REL::Version{ 1, 6, 1170, 0 };
-	info.trampoline = ae1170;
-	info.trampolineSize = ae1170 ? FloorLightFix::kTrampolineBytes : 0;
 	SKSE::Init(a_skse, info);
 	// the wrong game: loaded but idle - a false here makes SKSE add its own "exit game?" box over the guard's
 	if (!RuntimeGuard::RightGame("Illuminated - Soul Gem Hub", "Illuminated - Soul Gem Hub", "Illuminated - Soul Gem Hub - VR")) {
 		return true;
 	}
-	// a light leaving the scene no longer stays on the floors it lit; the first of our mods to load hooks it, the rest stand down
-	FloorLightFix::Install();
 	// the start line is the only work here that can throw (low memory): it never leaves the plugin
 	try {
 		// the version the DLL declares (xmake.lua set_version), never a typed number
