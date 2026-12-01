@@ -28,6 +28,7 @@
 #include "Plugin.h"
 
 #include "FrameCost.h"
+#include "LingeringLightCheck.h"
 #include "Po3Tweaks.h"
 #include "RuntimeGuard.h"
 #include "Translation.h"
@@ -52,6 +53,8 @@ namespace
 	{
 		try {
 			Po3Tweaks::Judge(Gems::kAdvancedTitle);  // the mod's name; before another mod's Light Placer files are matched by editor ID
+			// Lingering Light Fix is required too (rule file 2 rule 19c part 4): the log line, and one box without it
+			LingeringLightCheck::Judge(Gems::kAdvancedTitle);
 			LoadEverything();
 		} catch (const std::exception& e) {
 			SKSE::log::critical("the data-load work stopped part way: {} - the steps before it keep their work, the rest is not done this session",
