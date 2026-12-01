@@ -53,7 +53,7 @@ namespace
 	{
 		try {
 			Po3Tweaks::Judge(Gems::kAdvancedTitle);  // the mod's name; before another mod's Light Placer files are matched by editor ID
-			// Lingering Light Fix is required too (rule file 2 rule 19c part 4): the log line, and one box without it
+			// Lingering Light Fix is required too: the log line, and one box without it
 			LingeringLightCheck::Judge(Gems::kAdvancedTitle);
 			LoadEverything();
 		} catch (const std::exception& e) {
