@@ -281,7 +281,7 @@ namespace Plugin
 			MenuStyle::Page page;
 			// the settings file held unread: a change works this session and is not saved, and the player is told so here as in the log
 			if (SettingsUnread()) {
-				MenuStyle::Warning(T(MenuStyle::kUnreadNotice));
+				MenuStyle::Warning(T("A settings file of this mod could not be read (the log names it). Changes made here work for this session but are not saved, and the file is left as it was."));
 			}
 
 			Header(Icon::kGem, T("Soul Gem Lighting"));
