@@ -9,6 +9,7 @@
 #include "FloorLightChecks.h"
 #include "GemMath.h"
 #include "Po3TweaksChecks.h"
+#include "SettingsFileChecks.h"
 
 #include <algorithm>
 #include <array>
@@ -39,8 +40,8 @@ namespace
 #define CHECK(x) Check((x), #x, __LINE__)
 
 	// the fewest checks a whole run makes (raise it when checks are added; lower it only when checks are removed on purpose)
-	constexpr int kFloor = 285 + 7 + FloorLightChecks::kCount + AdvancedSettingsChecks::kCount + AdvancedSettingsChecks::kTableCount +
-	                       AdvancedSettingsChecks::kShippedCount + Po3TweaksChecks::kCount;
+	constexpr int kFloor = 294 + 7 + FloorLightChecks::kCount + AdvancedSettingsChecks::kCount + AdvancedSettingsChecks::kTableCount +
+	                       AdvancedSettingsChecks::kShippedCount + Po3TweaksChecks::kCount + SettingsFileChecks::kCount;
 
 	using namespace Gems;
 
@@ -53,6 +54,62 @@ namespace
 		CHECK(!SameText("Light", "Lights"));
 		CHECK(Trim("  a b \t") == "a b");
 		CHECK(Trim("   ").empty());
+		// one mip's bytes kept across pieces in file order, nothing outside its window, a gap leaves it not full
+		{
+			const std::array<std::uint8_t, 10> file{ 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+			ByteWindow                         w;
+			w.Open(3, 4);
+			w.Take(std::span(file).first(5), 0);
+			w.Take(std::span(file).subspan(5), 5);
+			const std::vector<std::uint8_t> want{ 3, 4, 5, 6 };
+			CHECK(w.Full() && w.Bytes() == want);
+			ByteWindow gap;
+			gap.Open(3, 4);
+			gap.Take(std::span(file).subspan(5), 5);
+			CHECK(!gap.Full() && gap.Bytes().empty());
+		}
+		// one mip as a DDS file of its own: the header says one 2D image of the mip's size with one mip, the mip's bytes follow, a cube
+		// map's faces and a DX10 array are gone; a header too short or not a DDS one gives nothing
+		{
+			const auto word = [](const std::vector<std::uint8_t>& a_f, std::size_t a_at) {
+				return static_cast<std::uint32_t>(a_f[a_at]) | static_cast<std::uint32_t>(a_f[a_at + 1]) << 8 |
+				       static_cast<std::uint32_t>(a_f[a_at + 2]) << 16 | static_cast<std::uint32_t>(a_f[a_at + 3]) << 24;
+			};
+			std::vector<std::uint8_t> legacy(148, 0);
+			legacy[0] = 'D';
+			legacy[1] = 'D';
+			legacy[2] = 'S';
+			legacy[3] = ' ';
+			legacy[4] = 124;
+			legacy[8] = 0x0F;    // caps, height, width, pitch
+			legacy[16] = 64;     // width 64
+			legacy[12] = 32;     // height 32
+			legacy[28] = 7;      // seven mips
+			legacy[113] = 0xFE;  // caps2: a cube map with every face
+			const std::array<std::uint8_t, 4> mip{ 9, 8, 7, 6 };
+			const auto                        one = OneMipDds(legacy, 1, 1, mip);
+			CHECK(one.size() == 132 && one[128] == 9 && one[131] == 6);
+			CHECK(word(one, 16) == 1 && word(one, 12) == 1 && word(one, 28) == 1 && word(one, 112) == 0);
+			CHECK((word(one, 8) & 0x20000u) != 0 && (word(one, 8) & 0x8u) == 0);
+			auto dx10 = legacy;
+			dx10[84] = 'D';
+			dx10[85] = 'X';
+			dx10[86] = '1';
+			dx10[87] = '0';
+			// the letters alone in a plain header's unused field are no DX10 part (DirectXTex reads that file as plain)
+			CHECK(!HasDx10Part(dx10) && OneMipDds(dx10, 1, 1, mip).size() == 132);
+			dx10[80] = 0x4;  // the pixel format names a four-letter code
+			CHECK(HasDx10Part(dx10));
+			dx10[136] = 0x4;  // a cube map
+			dx10[140] = 6;    // of six
+			const auto oneDx10 = OneMipDds(dx10, 2, 2, mip);
+			CHECK(oneDx10.size() == 152 && oneDx10[148] == 9 && word(oneDx10, 136) == 0 && word(oneDx10, 140) == 1);
+			CHECK(OneMipDds(std::span(legacy).first(100), 1, 1, mip).empty());
+			auto notDds = legacy;
+			notDds[0] = 'X';
+			CHECK(OneMipDds(notDds, 1, 1, mip).empty() && OneMipDds(legacy, 0, 1, mip).empty());
+			CHECK(OneMipDds(std::span(dx10).first(140), 1, 1, mip).empty());
+		}
 		CHECK(BareName("Clutter\\SoulGem\\SoulGemGrand01Full.nif") == "soulgemgrand01full.nif");
 		CHECK(BareName("meshes/clutter/soulgem/soulgemblack_full.nif") == "soulgemblack_full.nif");
 		CHECK(BareName("soulgemdb.nif") == "soulgemdb.nif");
@@ -940,6 +997,7 @@ int main()
 	Advanced();
 	Po3TweaksChecks::Run(Check);  // powerofthree's Tweaks: a form key's two spellings, its ini switch, the verdict, both paths
 	FloorLightChecks::Run(Check);
+	SettingsFileChecks::Run(Check);  // a settings file there but unreadable is never "no file"
 	std::printf("%d passed, %d failed\n", gPassed, gFailed);
 	if (gPassed < kFloor) {
 		std::printf("FAIL: only %d checks ran, under the floor of %d - a test stopped part way\n", gPassed, kFloor);

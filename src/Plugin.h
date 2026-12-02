@@ -59,7 +59,7 @@ namespace Plugin
 		kVanilla = 2,  // the game's own lighting, every light drawn plain
 	};
 	void                      ReadLighting();   // data load, before any light is made
-	[[nodiscard]] Lighting    LightingFound();  // never picked by the player (Illuminated's rule, his word)
+	[[nodiscard]] Lighting    LightingFound();  // never picked by the player (Illuminated's rule)
 	[[nodiscard]] const char* LightingName(Lighting a_lighting);
 	[[nodiscard]] bool        InverseSquare();  // the lights are written in Community Shaders' inverse-square words
 	[[nodiscard]] bool        LightLimitFix();  // CommunityShaders.dll is loaded: a light of ours carries Light Limit Fix's words, inverse square or not
@@ -67,20 +67,23 @@ namespace Plugin
 
 	// ------------------------------------------------------------------ Settings.cpp: SoulGemHub\Settings.ini, written by the menu
 	void                         LoadSettings();
-	void                         LoadAdvanced();  // the Advanced Settings file, once at game start, before any light (Gems::gTuning)
-	bool                         SaveSettings();  // any thread; false when the file could not be written (logged)
+	void                         LoadAdvanced();             // the Advanced Settings file, once at game start, before any light (Gems::gTuning)
+	bool                         SaveSettings();             // any thread; false when the file could not be written (logged)
+	[[nodiscard]] bool           SettingsUnread() noexcept;  // the file is there and was not read whole: nothing saved this session
+	[[nodiscard]] std::string    AdvancedUnread();           // the Advanced Settings files not read whole, by name, or empty: their values are not used
 	[[nodiscard]] Gems::Settings SettingsNow();
 	void                         SetSettings(const Gems::Settings& a_settings);  // clamped; the caller saves and applies
 	// one change made under the lock, so a menu change and a DevBench change at the same moment both land; clamped
 	void UpdateSettings(const std::function<void(Gems::Settings&)>& a_change);
 
 	// ------------------------------------------------------------------ GemLights.cpp: the gems and their lights
-	void                      FindGems();       // data load: which forms are soul gems we light, and how each looks
-	void                      WatchGems();      // data load: the game's events that make a look
-	void                      LookAfterLoad();  // a game has loaded: one look, walking the loaded references
-	void                      DropGemLights();  // a game loads, or a new one starts
-	void                      ApplyNow();       // main thread: the settings onto every light now (the menu, DevBench)
-	void                      RefreshLights();  // main thread: the settings onto the lights already hung, even while the game is paused
+	void                      FindGems();                         // data load: which forms are soul gems we light, and how each looks
+	void                      WatchGems();                        // data load: the game's events that make a look
+	void                      LookAfterLoad();                    // a game has loaded: one look, walking the loaded references
+	void                      DropGemLights(bool a_saveLoading);  // a game loads (true: other mods' put-out lights given back), a new one starts, the main menu
+	void                      SaveLoadEnded(bool a_loaded);       // SKSE's post-load: a failed load gives back what waited on a queued removal
+	void                      ApplyNow();                         // main thread: the settings onto every light now (the menu, DevBench)
+	void                      RefreshLights();                    // main thread: the settings onto the lights already hung, even while the game is paused
 	[[nodiscard]] std::size_t GemLightCount();
 	// what the load order dresses its filled gems in, for the menu: family name -> count of filled gem records
 	[[nodiscard]] std::vector<std::pair<std::string, std::size_t>> GemFamilies();

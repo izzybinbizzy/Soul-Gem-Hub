@@ -2,10 +2,11 @@
 // Copyright (C) 2026 izzydoingit
 // GPL-3.0-or-later; see LICENSE.txt and the notice at the top of main.cpp.
 //
-// SoulGemHub\Settings.ini, written by the menu (settings live in the SKSE menu only - his rule): the live table (GemMath.h's
+// SoulGemHub\Settings.ini, written by the menu (settings live in the SKSE menu only): the live table (GemMath.h's
 // Settings, read and written by the game-free reader and writer the off-game tests run) under one lock.
 
 #include "Plugin.h"
+#include "SettingsFile.h"
 
 namespace Plugin
 {
@@ -13,8 +14,11 @@ namespace Plugin
 	{
 		constexpr const char* kPath = "Data/SKSE/Plugins/SoulGemHub/Settings.ini";
 
-		std::mutex     gLock;
-		Gems::Settings gS;  // under gLock
+		std::mutex       gLock;
+		Gems::Settings   gS;                        // under gLock
+		std::atomic_bool gUnread{ false };          // the file is there and was not read whole: never written over this session
+		std::atomic_bool gAdvancedUnread{ false };  // set once, after gUnreadFiles: an Advanced Settings file was not read whole
+		std::string      gUnreadFiles;              // the files not read whole, by name, written once before gAdvancedUnread
 	}
 
 	// the Advanced Settings file (AdvancedSettings.h): the fine values the menu does not show, read once here before any light is made - the
@@ -27,17 +31,30 @@ namespace Plugin
 		for (const auto& warning : r.warnings) {
 			SKSE::log::warn("advanced settings: {}", warning);
 		}
+		if (r.failed) {
+			for (const auto& file : r.unread) {
+				gUnreadFiles += (gUnreadFiles.empty() ? "" : ", ") + file;
+			}
+			gAdvancedUnread.store(true, std::memory_order_release);
+		}
 		Gems::gTuning = Gems::TuningOf(r.values);
 		SKSE::log::info("advanced settings: {} value(s) of {} read in {}{}", r.read, Gems::kAdvancedKnobs.size(), folder.string(),
 			wrote ? "; the file was missing a value and was written whole" : "");
+		SKSE::log::info("advanced settings: {}", AdvancedSettings::Changed(Gems::kAdvancedKnobs, r.values));
 	}
 
 	void LoadSettings()
 	{
-		std::ifstream  in(kPath);
-		Gems::Settings read;
-		bool           whoMoved = false;
-		const auto     lines = Gems::ReadSettings(in, read, &whoMoved);
+		// a file that is there and could not be read whole keeps the defaults for this session and is never written over
+		const auto file = SettingsFile::Whole(kPath);
+		if (file.Unreadable()) {
+			gUnread = true;
+			SKSE::log::warn("settings: {} is there but {}: the defaults are used this session and the file is left as it is", kPath, file.why);
+		}
+		std::istringstream in(file.text);
+		Gems::Settings     read;
+		bool               whoMoved = false;
+		const auto         lines = Gems::ReadSettings(in, read, &whoMoved);
 		if (whoMoved) {
 			SKSE::log::info("settings: the file held the old default of whose light (another mod's lights) with no pick of the player's - it moves to our lights");
 		}
@@ -66,10 +83,21 @@ namespace Plugin
 			s.starGem ? "the gem" : "the metal", who, back.empty() ? "none" : back, s.modelLights ? "kept" : "put out", moved.empty() ? "none" : moved, off.empty() ? "none" : off, lines);
 	}
 
+	bool SettingsUnread() noexcept { return gUnread.load(std::memory_order_relaxed); }
+
+	std::string AdvancedUnread() { return gAdvancedUnread.load(std::memory_order_acquire) ? gUnreadFiles : std::string{}; }
+
 	// written beside the file and moved over it (as Dynamic Wards and Illuminated save theirs): a crash or a full disk mid-write
 	// leaves the old file, never half of one. One save at a time, each with its own snapshot
 	bool SaveSettings()
 	{
+		if (gUnread) {
+			static std::atomic_bool told{ false };
+			if (!told.exchange(true)) {
+				SKSE::log::warn("settings: not saved this session - {} was not read whole", kPath);
+			}
+			return false;
+		}
 		static std::mutex  writing;
 		std::scoped_lock   w{ writing };
 		std::ostringstream out;

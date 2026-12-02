@@ -10,7 +10,7 @@
 // comes from the model its record wears in this load order, so it follows whatever mesh mod wins: Praedy's Soul Gems (Subtle
 // Soul Gems' copies of them too), Rustic Soul Gems (either download), or the game's own gems by their size; a gem mod whose
 // author asked not to be supported stays unlit (GemPermissions.h). Never a static or
-// a museum display that only wears a gem's model (his rule: displays never get lit) - with RE::Light loaded, its light on one
+// a museum display that only wears a gem's model (displays are never lit) - with RE::Light loaded, its light on one
 // is put out.
 //
 // HOW (from what the game announces, on the main thread; nothing runs on a clock): a look runs when a gem's 3D loads or is released,
@@ -39,6 +39,12 @@
 
 #include <DirectXTex.h>
 #include <nlohmann/json.hpp>
+#include <cmath>
+#include <cstring>
+#include <new>
+#include <optional>
+#include <span>
+#include <stdexcept>
 #include <utility>
 
 namespace Plugin
@@ -170,7 +176,8 @@ namespace Plugin
 			using enum std::filesystem::directory_options;
 			for (std::filesystem::recursive_directory_iterator it(root, skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
 				std::error_code fileEc;  // one file that cannot be looked at must not end the walk
-				if (!it->is_regular_file(fileEc) || LowerExtension(it->path()) != L".json") {
+				// exactly as Light Placer takes a file (its Manager.cpp: an exact ".json"): a ".JSON" it never reads lights no gem
+				if (!it->is_regular_file(fileEc) || it->path().extension() != L".json") {
 					continue;
 				}
 				std::ifstream in(it->path(), std::ios::binary);
@@ -352,33 +359,125 @@ namespace Plugin
 			return material && material->textureSet ? material->textureSet->GetTexturePath(RE::BSTextureSet::Textures::kDiffuse) : nullptr;
 		}
 
-		// The pixels of a texture into a_sum: a mip level near 64 pixels wide is enough for a mean color, and decoding it costs
-		// little. False when the file cannot be read or decoded.
-		bool AddTexturePixels(const std::string& a_path, Gems::ColorSum& a_sum)
+		// where a texture's decoded mip lies in its file: a mip level near 64 pixels wide is enough for a mean color
+		struct MipPlan
 		{
-			// an 8K texture with nothing packed is about 340 MB: a file past this is no texture a gem wears
-			constexpr std::size_t     kMostBytes = std::size_t{ 512 } << 20;
-			std::vector<std::uint8_t> bytes;
-			bool                      tooBig = false;
-			const bool                opened = ReadGameFile(a_path, "textures", [&](std::span<const std::uint8_t> a_piece) {
-				tooBig = tooBig || bytes.size() + a_piece.size() > kMostBytes;
-				if (!tooBig) {
-					bytes.insert(bytes.end(), a_piece.begin(), a_piece.end());
-				}
-			});
-			if (!opened || tooBig) {
-				return false;
+			DirectX::TexMetadata meta{};
+			std::size_t          width{ 0 }, height{ 0 };
+			std::size_t          from{ 0 }, size{ 0 };  // its bytes in the file
+		};
+
+		// off the DDS header (with its DX10 part when it has one): the mip near 64 pixels wide of the first image. Nothing for a layout
+		// whose stored bytes are not the format DirectXTex reports (a legacy one it expands on load), or anything but a 2D texture
+		[[nodiscard]] std::optional<MipPlan> PlanMip(std::span<const std::uint8_t> a_head)
+		{
+			MipPlan plan;
+			if (a_head.size() < 128 || FAILED(DirectX::GetMetadataFromDDSMemory(a_head.data(), a_head.size(), DirectX::DDS_FLAGS_NO_LEGACY_EXPANSION, plan.meta)) ||
+				plan.meta.dimension != DirectX::TEX_DIMENSION_TEXTURE2D || plan.meta.depth != 1) {
+				return std::nullopt;
 			}
-			DirectX::TexMetadata  meta{};
-			DirectX::ScratchImage loaded;
-			if (bytes.empty() || FAILED(DirectX::LoadFromDDSMemory(bytes.data(), bytes.size(), DirectX::DDS_FLAGS_NONE, &meta, loaded))) {
-				return false;
-			}
+			// "DDS " and its 124-byte header, then the DX10 part (20 bytes) when its pixel format says so
+			const bool  dx10 = Gems::HasDx10Part(a_head);
 			std::size_t mip = 0;
-			while (mip + 1 < meta.mipLevels && (meta.width >> mip) > 64) {
+			while (mip + 1 < plan.meta.mipLevels && (plan.meta.width >> mip) > 64) {
 				++mip;
 			}
-			const auto* image = loaded.GetImage(mip, 0, 0);
+			std::size_t offset = dx10 ? 148 : 128;
+			for (std::size_t m = 0; m <= mip; ++m) {
+				std::size_t row = 0, slice = 0;
+				const auto  w = (std::max)(plan.meta.width >> m, std::size_t{ 1 }), h = (std::max)(plan.meta.height >> m, std::size_t{ 1 });
+				if (FAILED(DirectX::ComputePitch(plan.meta.format, w, h, row, slice))) {
+					return std::nullopt;
+				}
+				if (m < mip) {
+					offset += slice;
+				} else {
+					plan.width = w;
+					plan.height = h;
+					plan.from = offset;
+					plan.size = slice;
+				}
+			}
+			return plan;
+		}
+
+		// The pixels of a texture into a_sum: one mip level near 64 pixels wide, read alone - the header first, then only that mip's
+		// bytes - so a texture of any size costs that mip and never the whole file (a 512 MB cap turned large textures away before: the
+		// audit's I20 kind). A legacy-format texture is read whole, at any size; one whose memory cannot be had says no.
+		// False when the file cannot be read or decoded.
+		bool AddTexturePixels(const std::string& a_path, Gems::ColorSum& a_sum)
+		{
+			constexpr std::size_t     kHeadBytes = 148;  // a DDS header with its DX10 part
+			std::vector<std::uint8_t> head, whole;
+			std::optional<MipPlan>    plan;
+			Gems::ByteWindow          window;
+			bool                      readWhole = false, noMemory = false;
+			std::size_t               at = 0;  // the file offset of the piece in hand
+			const bool                opened = ReadGameFile(a_path, "textures", [&](std::span<const std::uint8_t> a_piece) {
+				try {
+					auto piece = a_piece;
+					if (!plan && !readWhole) {
+						const auto take = (std::min)(kHeadBytes - head.size(), piece.size());
+						head.insert(head.end(), piece.begin(), piece.begin() + static_cast<std::ptrdiff_t>(take));
+						at += take;
+						piece = piece.subspan(take);
+						if (head.size() < kHeadBytes) {
+							return;
+						}
+						plan = PlanMip(head);
+						if (plan) {
+							window.Open(plan->from, plan->size);
+							window.Take(head, 0);
+						} else {
+							readWhole = true;
+							whole = head;
+						}
+					}
+					if (readWhole) {
+						whole.insert(whole.end(), piece.begin(), piece.end());
+					} else {
+						window.Take(piece, at);
+					}
+					at += piece.size();
+				} catch (const std::bad_alloc&) {
+					noMemory = true;
+				} catch (const std::length_error&) {
+					noMemory = true;
+				}
+			});
+			if (!opened || noMemory) {
+				return false;
+			}
+			DirectX::ScratchImage loaded;
+			const DirectX::Image* image = nullptr;
+			if (plan) {
+				// the one mip as a DDS file of its own, decoded by DirectXTex as the whole file would be: a legacy layout it reads with no
+				// expansion can still need its fixups (X8B8G8R8's unused alpha made opaque, A2R10G10B10's channels put in order -
+				// DirectXTexDDS.cpp's legacy table), which a copy of the stored bytes never had
+				if (!window.Full()) {
+					return false;
+				}
+				const auto           one = Gems::OneMipDds(head, plan->width, plan->height, window.Bytes());
+				DirectX::TexMetadata meta{};
+				if (one.empty() || FAILED(DirectX::LoadFromDDSMemory(one.data(), one.size(), DirectX::DDS_FLAGS_EXPAND_LUMINANCE, &meta, loaded))) {
+					return false;
+				}
+				image = loaded.GetImage(0, 0, 0);
+			} else {
+				// a file smaller than a header with its DX10 part, or a legacy layout: decoded whole; luminance read as grey either way
+				if (!readWhole) {
+					whole = head;
+				}
+				DirectX::TexMetadata meta{};
+				if (whole.empty() || FAILED(DirectX::LoadFromDDSMemory(whole.data(), whole.size(), DirectX::DDS_FLAGS_EXPAND_LUMINANCE, &meta, loaded))) {
+					return false;
+				}
+				std::size_t mip = 0;
+				while (mip + 1 < meta.mipLevels && (meta.width >> mip) > 64) {
+					++mip;
+				}
+				image = loaded.GetImage(mip, 0, 0);
+			}
 			if (!image) {
 				return false;
 			}
@@ -603,7 +702,7 @@ namespace Plugin
 			if (a_model.empty()) {
 				return std::nullopt;
 			}
-			// the game's own gems keep his set, but for a pack measured on them (Vanilla PBR's set, his order): only this model's row in that
+			// the game's own gems keep their set, but for a pack measured on them (Vanilla PBR's set): only this model's row in that
 			// texture counts there, never a row another model's take left on the texture
 			const auto& named = PrintsOf(a_model);
 			const auto& worn = WornPrintsOf(a_model);
@@ -1131,12 +1230,52 @@ namespace Plugin
 		// still holds keeps lighting every floor it touched (measured). Light Placer writes a light's culled flag back itself, never the place
 		struct PutOutLight
 		{
-			RE::NiPointer<RE::NiAVObject> object;
-			const RE::BSLight*            queued{ nullptr };  // only compared: the place this took out, while its removal may still be queued
-			bool                          tookOut{ false };
-			bool                          dynamic{ true }, shadow{ false }, portalStrict{ false }, affectLand{ true }, affectWater{ true };
-			bool                          wasOut{ false };
+			RE::NiPointer<RE::NiAVObject>            object;
+			const RE::BSLight*                       queued{ nullptr };  // only compared: the place this took out, while its removal may still be queued
+			bool                                     tookOut{ false };
+			RE::ShadowSceneNode::LIGHT_CREATE_PARAMS made{};                 // the values its place was made with, read off that place
+			const RE::NiAVObject*                    restricted{ nullptr };  // only compared: given back only while it is still above the light
+			bool                                     wasOut{ false };
 		};
+
+		// what ShadowSceneNode::AddLight (106326) made a place from, read back off the place, so the light goes back as the same light:
+		// a shadow light's kind comes from its fov (a spot below pi, a hemisphere below two pi, else all round), a spot keeps the tangent
+		// of its half angle, its falloff and near distance, every shadow light its depth bias and scene graph index (Signatures sheet)
+		[[nodiscard]] RE::ShadowSceneNode::LIGHT_CREATE_PARAMS MadeWith(RE::BSLight* a_place)
+		{
+			RE::ShadowSceneNode::LIGHT_CREATE_PARAMS params{};
+			params.dynamic = a_place->dynamic;
+			params.shadowLight = a_place->IsShadowLight();
+			params.portalStrict = a_place->portalStrict;
+			params.affectLand = a_place->affectLand;
+			params.affectWater = a_place->affectWater;
+			params.neverFades = a_place->lodFade;
+			params.fov = 1.0f;
+			params.falloff = 1.0f;
+			params.nearDistance = 5.0f;
+			params.depthBias = 1.0f;
+			params.lensFlareData = a_place->lensFlareData;
+			if (!params.shadowLight) {
+				return params;  // a plain light's place reads none of the shadow values
+			}
+			auto* shadow = static_cast<RE::BSShadowLight*>(a_place);
+			if (REL::Module::IsVR()) {
+				params.depthBias = shadow->GetVRRuntimeData().shadowBiasScale;
+				params.sceneGraphIndex = shadow->GetVRRuntimeData().sceneGraphIndex;
+			} else {
+				params.depthBias = shadow->GetRuntimeData().shadowBiasScale;
+				params.sceneGraphIndex = shadow->GetRuntimeData().sceneGraphIndex;
+			}
+			if (shadow->GetIsFrustumLight()) {
+				const auto& spot = static_cast<RE::BSShadowFrustumLight*>(shadow)->GetShadowFrustumLightRuntimeData();
+				params.fov = 2.0f * std::atan(spot.semiWidth);
+				params.falloff = spot.falloff;
+				params.nearDistance = spot.nearDistance;
+			} else {
+				params.fov = shadow->GetIsOmniLight() ? RE::NI_TWO_PI : RE::NI_PI;
+			}
+			return params;
+		}
 
 		// a gem reference loaded in the world, known from its load event (or a walk). What other lights hang on it is read when it
 		// loads and once more (kLooksAtLoad), then never again until its model is rebuilt
@@ -1152,7 +1291,10 @@ namespace Plugin
 			bool                                       hadModel{ false };
 		};
 		std::unordered_map<RE::FormID, TrackedGem> gNearGems;  // the main thread's
-		constexpr int                              kLooksAtLoad = 2;
+		// main thread: gems whose put-out light was still being removed at a pre-load - only those lights and the gem's 3D by address,
+		// so no 3D of the old world is held past the load
+		std::unordered_map<RE::FormID, std::pair<const RE::NiAVObject*, TrackedGem>> gGiveBackAfterLoad;
+		constexpr int                                                                kLooksAtLoad = 2;
 		// a gem whose load event came before its model is looked for this many looks more, then left to the next walk
 		constexpr int kWaitLooks = 300;
 		int           gWaitLooks = 0;
@@ -1324,11 +1466,8 @@ namespace Plugin
 				if (bs && (a_gem.relit || bs != out->queued)) {
 					out->queued = bs;
 					out->tookOut = true;
-					out->dynamic = bs->dynamic;
-					out->shadow = bs->IsShadowLight();
-					out->portalStrict = bs->portalStrict;
-					out->affectLand = bs->affectLand;
-					out->affectWater = bs->affectWater;
+					out->made = MadeWith(bs);
+					out->restricted = bs->objectNode.get();
 					SceneTakeOff::TakeOff(a_scene, RE::NiPointer<RE::BSLight>(bs));
 				}
 			}
@@ -1350,17 +1489,14 @@ namespace Plugin
 				}
 				// its owner may have put it back itself meanwhile (Light Placer, at the gem's placing): never a second place
 				if (out.tookOut && light && !now) {
-					RE::ShadowSceneNode::LIGHT_CREATE_PARAMS params{};
-					params.dynamic = out.dynamic;
-					params.shadowLight = out.shadow;
-					params.portalStrict = out.portalStrict;
-					params.affectLand = out.affectLand;
-					params.affectWater = out.affectWater;
-					params.neverFades = true;
-					params.fov = 90.0f;
-					params.falloff = 1.0f;
-					params.nearDistance = 5.0f;
-					params.depthBias = 1.0f;
+					auto params = out.made;
+					// its restricted node is held by nothing of ours: passed again only while it is still one of the light's parents
+					for (const RE::NiAVObject* up = light->parent; up && out.restricted; up = up->parent) {
+						if (up == out.restricted) {
+							params.restrictedNode = const_cast<RE::NiAVObject*>(up);
+							break;
+						}
+					}
 					a_scene->AddLight(light, params);
 				}
 				return true;
@@ -1800,7 +1936,7 @@ namespace Plugin
 			{
 				const std::string_view menu = a_event ? a_event->menuName.c_str() : "";
 				if (a_event && a_event->opening && menu == RE::MainMenu::MENU_NAME) {
-					static_cast<void>(Later("main menu", []() { DropGemLights(); }));
+					static_cast<void>(Later("main menu", []() { DropGemLights(false); }));
 				} else if (a_event && !a_event->opening && menu == RE::LoadingMenu::MENU_NAME) {
 					static_cast<void>(Later("loading screen", []() {
 						DropAll(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]);
@@ -1838,7 +1974,7 @@ namespace Plugin
 		gRustic = sorted && unsorted ? "both" : sorted ? "Sorted" :
 		                                    unsorted   ? "Unsorted" :
 		                                                 "";
-		// New Filled Soul Gems' pink goes where the menu puts it before any gem's look is read (his checklist 574)
+		// New Filled Soul Gems' pink goes where the menu puts it before any gem's look is read
 		FindPink(dh);
 		gPinkLooks.clear();
 		gPinkSet.clear();
@@ -2099,10 +2235,39 @@ namespace Plugin
 		RequestLook(true);
 	}
 
-	void DropGemLights()
+	void SaveLoadEnded(bool a_loaded)
 	{
-		DropAll(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]);
-		gNearGems.clear();  // the old game's: nothing to give back, every light on them is gone with them
+		// the save did not load: the old world stays, and a light whose removal was queued at the pre-load has gone by now
+		auto* scene = a_loaded ? nullptr : RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
+		for (auto& [id, waiting] : gGiveBackAfterLoad) {
+			auto& [seen, gem] = waiting;
+			const auto* ref = scene ? RE::TESForm::LookupByID<RE::TESObjectREFR>(id) : nullptr;
+			if (ref && ref->Is3DLoaded() && ref->Get3D() == seen) {
+				static_cast<void>(GiveBack(gem, scene));
+			}
+		}
+		gGiveBackAfterLoad.clear();
+	}
+
+	void DropGemLights(bool a_saveLoading)
+	{
+		auto* scene = RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0];
+		DropAll(scene);
+		gGiveBackAfterLoad.clear();
+		// a save loading: the old world still stands here, so another mod's lights we put out go back to their gems first, and a save
+		// that then fails to load (the old world stays) leaves none of them dark; on a load that works they go with their gems. A light
+		// whose removal is still queued cannot be added again this frame: its gem waits for the load's end (SaveLoadEnded). At the main
+		// menu or a new game the old world is going: nothing is given back
+		for (auto& [id, gem] : gNearGems) {
+			const auto* ref = a_saveLoading ? RE::TESForm::LookupByID<RE::TESObjectREFR>(id) : nullptr;
+			if (scene && ref && ref->Is3DLoaded() && ref->Get3D() == gem.root.get() && GiveBack(gem, scene)) {
+				const RE::NiAVObject* seen = gem.root.get();
+				gem.root.reset();
+				gem.others.clear();
+				gGiveBackAfterLoad.emplace(id, std::pair{ seen, std::move(gem) });
+			}
+		}
+		gNearGems.clear();
 		gDisplaysAgain.clear();
 		gDarkDisplays.clear();
 		gTrackedNow = 0;

@@ -22,6 +22,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <istream>
@@ -188,7 +189,7 @@ namespace Gems
 
 	// in Tuning's order
 	inline constexpr std::array<AdvancedSettings::Knob, 13> kAdvancedKnobs{ {
-		{ "Performance", "MaxLitGems", "How many soul gems nearest you get a light at once.", 24.0f, 1.0f, 64.0f, true, true },
+		{ "Performance", "MaxLitGems", "How many soul gems nearest the player get a light at once.", 24.0f, 1.0f, 64.0f, true, true },
 		{ "Flicker", "PulseSwing", "How much a gem's light breathes either side of its strength: 0.1 is 10 percent, 0 steady.", 0.1f, 0.0f,
 			0.5f, false, true },
 		{ "Flicker", "PulseSeconds", "How many seconds one breath of the soft pulse takes.", 4.5f, 1.0f, 20.0f, false, false },
@@ -299,7 +300,7 @@ namespace Gems
 		bool               blackStar{ false };   // a star: the Black Star (its own light switch), else Azura's Star
 		bool               named{ false };       // a named quest gem, on its own model or a plain gem's (its own light switch)
 		std::optional<Rgb> gemRgb{};             // a star: the color of the gem it holds, the "Star light" Gem choice
-		bool               exact{ false };       // a color taken as given (his call, an author's picture): never made richer
+		bool               exact{ false };       // a color taken as given (an author's picture): never made richer
 		std::optional<Rgb> third{};              // a color choice's third side
 	};
 
@@ -330,9 +331,9 @@ namespace Gems
 	// is blue, the grand the pink-purple of CS Lights for Vayura's greater and grand
 	inline constexpr std::array<Rgb, 6> kGameSetRgb{ { { 215, 176, 255 }, { 194, 137, 255 }, { 165, 81, 255 }, { 114, 125, 255 },
 		{ 220, 130, 255 }, { 156, 103, 255 } } };
-	// on ENB and Vanilla the game's greater and grand show baby blue (his call)
+	// on ENB and Vanilla the game's greater and grand show baby blue
 	inline constexpr Rgb kGameBabyBlue{ 137, 207, 240 };
-	// the game's Soul Cairn bowl and chunks, worn as given: the bright pink of CS Lights for Vayura (his call)
+	// the game's Soul Cairn bowl and chunks, worn as given: the bright pink of CS Lights for Vayura
 	inline constexpr Rgb kGameCairnRgb{ 255, 135, 210 };
 
 	// the gems and pieces known by their own model, each in its own textures' color: the named gems' models are Praedy's Soul Gems'
@@ -920,7 +921,7 @@ namespace Gems
 		return it == kHisColors.end() ? nullptr : &*it;
 	}
 
-	// a look takes his call: its first color now, the other kept for the menu's choice; its own glow no longer applies
+	// a look takes the set call: its first color now, the other kept for the menu's choice; its own glow no longer applies
 	// a color that stands over the gem's own glow: its light wears it on every Light color choice
 	inline void WearFixedColor(Look& a_look, const Rgb& a_rgb) noexcept
 	{
@@ -1161,7 +1162,7 @@ namespace Gems
 		return a_s.on && a_s.gems[static_cast<std::size_t>(SwitchOf(a_look))];
 	}
 
-	// where New Filled Soul Gems' pink look goes (his checklist 574 "a"): the menu's pick, else where its installed file puts it
+	// where New Filled Soul Gems' pink look goes: the menu's pick, else where its installed file puts it
 	[[nodiscard]] constexpr bool PinkOnEmpty(std::uint8_t a_pick, bool a_installedOnEmpty) noexcept
 	{
 		return a_pick == 0 ? a_installedOnEmpty : a_pick == 2;
@@ -1410,5 +1411,90 @@ namespace Gems
 		for (const auto& mod : a_s.handBack) {
 			a_out << "HandBack=" << mod << '\n';
 		}
+	}
+
+	// the bytes of a file read piece by piece that lie in one window (a_from, for a_size): a texture's one mip, so the rest of the file
+	// is never kept. Pieces come in file order; one that leaves a gap stops the window filling, and a window not full is no read
+	class ByteWindow
+	{
+	public:
+		void Open(std::size_t a_from, std::size_t a_size)
+		{
+			from = a_from;
+			size = a_size;
+			bytes.clear();
+			bytes.reserve(a_size);
+		}
+
+		void Take(std::span<const std::uint8_t> a_piece, std::size_t a_at)
+		{
+			const auto lo = (std::max)(a_at, from);
+			const auto hi = (std::min)(a_at + a_piece.size(), from + size);
+			if (lo >= hi || lo != from + bytes.size()) {
+				return;
+			}
+			bytes.insert(bytes.end(), a_piece.begin() + static_cast<std::ptrdiff_t>(lo - a_at), a_piece.begin() + static_cast<std::ptrdiff_t>(hi - a_at));
+		}
+
+		[[nodiscard]] bool                             Full() const noexcept { return size > 0 && bytes.size() == size; }
+		[[nodiscard]] const std::vector<std::uint8_t>& Bytes() const noexcept { return bytes; }
+
+	private:
+		std::size_t               from{ 0 };
+		std::size_t               size{ 0 };
+		std::vector<std::uint8_t> bytes;
+	};
+
+	// a DDS header with its DX10 part: the pixel format's flags (at 80) name a four-letter code and the code (at 84) is "DX10", as
+	// DirectXTex judges it - the letters alone can stand in an unused field of a plain header
+	[[nodiscard]] inline bool HasDx10Part(std::span<const std::uint8_t> a_head) noexcept
+	{
+		constexpr std::uint8_t kFourCC = 0x4;
+		return a_head.size() >= 88 && (a_head[80] & kFourCC) != 0 && a_head[84] == 'D' && a_head[85] == 'X' && a_head[86] == '1' &&
+		       a_head[87] == '0';
+	}
+
+	// one mip of a texture as a DDS file of its own: the texture's own header (its DX10 part too when it has one), now saying one 2D image
+	// a_width x a_height with one mip, then a_mip's bytes. DirectXTex decodes it as it decodes the whole file, so a legacy layout's fixups
+	// (an unused alpha made opaque, channels put in order, luminance made grey) are its own and the one mip looks as the texture does.
+	// Empty for a header too short for a DDS one or a size no DDS header holds
+	[[nodiscard]] inline std::vector<std::uint8_t> OneMipDds(std::span<const std::uint8_t> a_head, std::size_t a_width, std::size_t a_height,
+		std::span<const std::uint8_t> a_mip)
+	{
+		// "DDS ", then the 124-byte header: flags at 8, height 12, width 16, pitch or linear size 20, depth 24, mip count 28, the pixel
+		// format's four letters at 84, caps2 at 112; the DX10 part's misc flags at 136 and array size at 140
+		constexpr std::size_t   kHead = 128, kDx10Head = 148;
+		constexpr std::uint32_t kPitch = 0x8, kMipCount = 0x20000, kLinearSize = 0x80000, kDepth = 0x800000, kCube = 0x4;
+		if (a_head.size() < kHead || a_head[0] != 'D' || a_head[1] != 'D' || a_head[2] != 'S' || a_head[3] != ' ' || a_width == 0 ||
+			a_height == 0 || a_width > 0xFFFFFFFFu || a_height > 0xFFFFFFFFu) {
+			return {};
+		}
+		const bool dx10 = HasDx10Part(a_head);
+		if (dx10 && a_head.size() < kDx10Head) {
+			return {};
+		}
+		std::vector<std::uint8_t> out(a_head.begin(), a_head.begin() + static_cast<std::ptrdiff_t>(dx10 ? kDx10Head : kHead));
+		out.insert(out.end(), a_mip.begin(), a_mip.end());
+		const auto get = [&out](std::size_t a_at) {
+			return static_cast<std::uint32_t>(out[a_at]) | static_cast<std::uint32_t>(out[a_at + 1]) << 8 |
+			       static_cast<std::uint32_t>(out[a_at + 2]) << 16 | static_cast<std::uint32_t>(out[a_at + 3]) << 24;
+		};
+		const auto put = [&out](std::size_t a_at, std::uint32_t a_value) {
+			for (std::size_t i = 0; i < 4; ++i) {
+				out[a_at + i] = static_cast<std::uint8_t>(a_value >> (8 * i));
+			}
+		};
+		put(8, (get(8) | kMipCount) & ~(kPitch | kLinearSize | kDepth));
+		put(12, static_cast<std::uint32_t>(a_height));
+		put(16, static_cast<std::uint32_t>(a_width));
+		put(20, 0);
+		put(24, 0);
+		put(28, 1);
+		put(112, 0);  // no cube map faces, no volume
+		if (dx10) {
+			put(136, get(136) & ~kCube);
+			put(140, 1);
+		}
+		return out;
 	}
 }

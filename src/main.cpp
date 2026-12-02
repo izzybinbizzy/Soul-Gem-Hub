@@ -27,8 +27,8 @@
 
 #include "Plugin.h"
 
-#include "FloorLightFix.h"
 #include "FrameCost.h"
+#include "FloorLightFix.h"
 #include "Po3Tweaks.h"
 #include "RuntimeGuard.h"
 #include "Translation.h"
@@ -73,10 +73,11 @@ namespace
 			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
 		case SKSE::MessagingInterface::kNewGame:
-			DropGemLights();     // the gems they hang on are the old game's
-			FrameCost::Reset();  // the worst times start again with each game
+			DropGemLights(a_msg->type == SKSE::MessagingInterface::kPreLoadGame);  // the gems they hang on are the old game's
+			FrameCost::Reset();                                                    // the worst times start again with each game
 			break;
 		case SKSE::MessagingInterface::kPostLoadGame:
+			SaveLoadEnded(a_msg->data != nullptr);
 			LookAfterLoad();
 			break;
 		default:
@@ -94,11 +95,14 @@ namespace
 
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
-	// the trampoline holds only the shared Floor Light Fix's two call hooks (every hook of ours is a vtable slot); a new call hook
-	// adds its own 14 bytes here (trampoline check.py counts them)
+	// the trampoline holds only the shared Floor Light Fix's call hooks (every hook of ours is a vtable slot): AE 2 x 14, 1.5.97 its
+	// drain call alone, VR none; a new call hook adds its own 14 bytes here (trampoline check.py counts them)
 	SKSE::InitInfo info{};
-	info.trampoline = true;
-	info.trampolineSize = FloorLightFix::kTrampolineBytes;
+	const bool     vr = REL::Module::IsVR();
+	const bool     ae = REL::Module::IsAE();
+	info.trampoline = !vr;
+	info.trampolineSize = vr ? 0 : ae ? FloorLightFix::kTrampolineBytes :
+	                                    FloorLightFix::kTrampolineBytesSE;
 	SKSE::Init(a_skse, info);
 	// the wrong game: loaded but idle - a false here makes SKSE add its own "exit game?" box over the guard's
 	if (!RuntimeGuard::RightGame("Illuminated - Soul Gem Hub", "Illuminated - Soul Gem Hub", "Illuminated - Soul Gem Hub - VR")) {
@@ -114,6 +118,13 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 		SKSE::log::info("Illuminated - Soul Gem Hub {} - every soul gem glows in its own color, on any lighting", ver);
 	} catch (...) {
 	}
-	SKSE::GetMessagingInterface()->RegisterListener(OnMessage);
+	// a refused listener means no moment ever comes and no gem is lit: the log says so rather than the plugin idling without a word
+	const auto* messaging = SKSE::GetMessagingInterface();
+	if (!messaging || !messaging->RegisterListener(OnMessage)) {
+		try {
+			SKSE::log::critical("SKSE's messages could not be listened to: no soul gem is lit this session");
+		} catch (...) {
+		}
+	}
 	return true;
 }
