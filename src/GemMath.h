@@ -22,6 +22,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <istream>
@@ -1444,6 +1445,15 @@ namespace Gems
 		std::vector<std::uint8_t> bytes;
 	};
 
+	// a DDS header with its DX10 part: the pixel format's flags (at 80) name a four-letter code and the code (at 84) is "DX10", as
+	// DirectXTex judges it - the letters alone can stand in an unused field of a plain header
+	[[nodiscard]] inline bool HasDx10Part(std::span<const std::uint8_t> a_head) noexcept
+	{
+		constexpr std::uint8_t kFourCC = 0x4;
+		return a_head.size() >= 88 && (a_head[80] & kFourCC) != 0 && a_head[84] == 'D' && a_head[85] == 'X' && a_head[86] == '1' &&
+		       a_head[87] == '0';
+	}
+
 	// one mip of a texture as a DDS file of its own: the texture's own header (its DX10 part too when it has one), now saying one 2D image
 	// a_width x a_height with one mip, then a_mip's bytes. DirectXTex decodes it as it decodes the whole file, so a legacy layout's fixups
 	// (an unused alpha made opaque, channels put in order, luminance made grey) are its own and the one mip looks as the texture does.
@@ -1459,7 +1469,7 @@ namespace Gems
 			a_height == 0 || a_width > 0xFFFFFFFFu || a_height > 0xFFFFFFFFu) {
 			return {};
 		}
-		const bool dx10 = a_head[84] == 'D' && a_head[85] == 'X' && a_head[86] == '1' && a_head[87] == '0';
+		const bool dx10 = HasDx10Part(a_head);
 		if (dx10 && a_head.size() < kDx10Head) {
 			return {};
 		}

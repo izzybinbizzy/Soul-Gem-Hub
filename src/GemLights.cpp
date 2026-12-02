@@ -376,8 +376,8 @@ namespace Plugin
 				plan.meta.dimension != DirectX::TEX_DIMENSION_TEXTURE2D || plan.meta.depth != 1) {
 				return std::nullopt;
 			}
-			// "DDS " and its 124-byte header; the pixel format's four letters at 84 say whether the DX10 part (20 bytes) follows
-			const bool  dx10 = a_head.size() >= 88 && a_head[84] == 'D' && a_head[85] == 'X' && a_head[86] == '1' && a_head[87] == '0';
+			// "DDS " and its 124-byte header, then the DX10 part (20 bytes) when its pixel format says so
+			const bool  dx10 = Gems::HasDx10Part(a_head);
 			std::size_t mip = 0;
 			while (mip + 1 < plan.meta.mipLevels && (plan.meta.width >> mip) > 64) {
 				++mip;

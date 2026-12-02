@@ -40,7 +40,7 @@ namespace
 #define CHECK(x) Check((x), #x, __LINE__)
 
 	// the fewest checks a whole run makes (raise it when checks are added; lower it only when checks are removed on purpose)
-	constexpr int kFloor = 292 + 7 + FloorLightChecks::kCount + AdvancedSettingsChecks::kCount + AdvancedSettingsChecks::kTableCount +
+	constexpr int kFloor = 294 + 7 + FloorLightChecks::kCount + AdvancedSettingsChecks::kCount + AdvancedSettingsChecks::kTableCount +
 	                       AdvancedSettingsChecks::kShippedCount + Po3TweaksChecks::kCount + SettingsFileChecks::kCount;
 
 	using namespace Gems;
@@ -96,6 +96,10 @@ namespace
 			dx10[85] = 'X';
 			dx10[86] = '1';
 			dx10[87] = '0';
+			// the letters alone in a plain header's unused field are no DX10 part (DirectXTex reads that file as plain)
+			CHECK(!HasDx10Part(dx10) && OneMipDds(dx10, 1, 1, mip).size() == 132);
+			dx10[80] = 0x4;  // the pixel format names a four-letter code
+			CHECK(HasDx10Part(dx10));
 			dx10[136] = 0x4;  // a cube map
 			dx10[140] = 6;    // of six
 			const auto oneDx10 = OneMipDds(dx10, 2, 2, mip);
