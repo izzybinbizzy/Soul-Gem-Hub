@@ -283,6 +283,9 @@ namespace Plugin
 			if (SettingsUnread()) {
 				MenuStyle::Warning(T("A settings file of this mod could not be read (the log names it). Changes made here work for this session but are not saved, and the file is left as it was."));
 			}
+			if (AdvancedUnread()) {
+				MenuStyle::Warning(T("An Advanced Settings file of this mod could not be read (the log names it). Its values are not used this session, and the file is left as it was."));
+			}
 
 			Header(Icon::kGem, T("Soul Gem Lighting"));
 			TextColored(kMuted, "%s", Fill(T("Lighting: Automatic - {}"), T(LightingName(LightingFound()))).c_str());

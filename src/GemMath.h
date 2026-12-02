@@ -1443,4 +1443,48 @@ namespace Gems
 		std::size_t               size{ 0 };
 		std::vector<std::uint8_t> bytes;
 	};
+
+	// one mip of a texture as a DDS file of its own: the texture's own header (its DX10 part too when it has one), now saying one 2D image
+	// a_width x a_height with one mip, then a_mip's bytes. DirectXTex decodes it as it decodes the whole file, so a legacy layout's fixups
+	// (an unused alpha made opaque, channels put in order, luminance made grey) are its own and the one mip looks as the texture does.
+	// Empty for a header too short for a DDS one or a size no DDS header holds
+	[[nodiscard]] inline std::vector<std::uint8_t> OneMipDds(std::span<const std::uint8_t> a_head, std::size_t a_width, std::size_t a_height,
+		std::span<const std::uint8_t> a_mip)
+	{
+		// "DDS ", then the 124-byte header: flags at 8, height 12, width 16, pitch or linear size 20, depth 24, mip count 28, the pixel
+		// format's four letters at 84, caps2 at 112; the DX10 part's misc flags at 136 and array size at 140
+		constexpr std::size_t   kHead = 128, kDx10Head = 148;
+		constexpr std::uint32_t kPitch = 0x8, kMipCount = 0x20000, kLinearSize = 0x80000, kDepth = 0x800000, kCube = 0x4;
+		if (a_head.size() < kHead || a_head[0] != 'D' || a_head[1] != 'D' || a_head[2] != 'S' || a_head[3] != ' ' || a_width == 0 ||
+			a_height == 0 || a_width > 0xFFFFFFFFu || a_height > 0xFFFFFFFFu) {
+			return {};
+		}
+		const bool dx10 = a_head[84] == 'D' && a_head[85] == 'X' && a_head[86] == '1' && a_head[87] == '0';
+		if (dx10 && a_head.size() < kDx10Head) {
+			return {};
+		}
+		std::vector<std::uint8_t> out(a_head.begin(), a_head.begin() + static_cast<std::ptrdiff_t>(dx10 ? kDx10Head : kHead));
+		out.insert(out.end(), a_mip.begin(), a_mip.end());
+		const auto get = [&out](std::size_t a_at) {
+			return static_cast<std::uint32_t>(out[a_at]) | static_cast<std::uint32_t>(out[a_at + 1]) << 8 |
+			       static_cast<std::uint32_t>(out[a_at + 2]) << 16 | static_cast<std::uint32_t>(out[a_at + 3]) << 24;
+		};
+		const auto put = [&out](std::size_t a_at, std::uint32_t a_value) {
+			for (std::size_t i = 0; i < 4; ++i) {
+				out[a_at + i] = static_cast<std::uint8_t>(a_value >> (8 * i));
+			}
+		};
+		put(8, (get(8) | kMipCount) & ~(kPitch | kLinearSize | kDepth));
+		put(12, static_cast<std::uint32_t>(a_height));
+		put(16, static_cast<std::uint32_t>(a_width));
+		put(20, 0);
+		put(24, 0);
+		put(28, 1);
+		put(112, 0);  // no cube map faces, no volume
+		if (dx10) {
+			put(136, get(136) & ~kCube);
+			put(140, 1);
+		}
+		return out;
+	}
 }

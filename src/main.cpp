@@ -102,7 +102,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	const bool     ae = REL::Module::IsAE();
 	info.trampoline = !vr;
 	info.trampolineSize = vr ? 0 : ae ? FloorLightFix::kTrampolineBytes :
-	                                    FloorLightFix::kTrampolineBytes - 14;
+	                                    FloorLightFix::kTrampolineBytesSE;
 	SKSE::Init(a_skse, info);
 	// the wrong game: loaded but idle - a false here makes SKSE add its own "exit game?" box over the guard's
 	if (!RuntimeGuard::RightGame("Illuminated - Soul Gem Hub", "Illuminated - Soul Gem Hub", "Illuminated - Soul Gem Hub - VR")) {

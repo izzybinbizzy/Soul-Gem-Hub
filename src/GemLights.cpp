@@ -451,22 +451,25 @@ namespace Plugin
 			DirectX::ScratchImage loaded;
 			const DirectX::Image* image = nullptr;
 			if (plan) {
-				// the one mip, laid out as DirectXTex holds an image of that format and size
-				if (!window.Full() || FAILED(loaded.Initialize2D(plan->meta.format, plan->width, plan->height, 1, 1))) {
+				// the one mip as a DDS file of its own, decoded by DirectXTex as the whole file would be: a legacy layout it reads with no
+				// expansion can still need its fixups (X8B8G8R8's unused alpha made opaque, A2R10G10B10's channels put in order -
+				// DirectXTexDDS.cpp's legacy table), which a copy of the stored bytes never had
+				if (!window.Full()) {
+					return false;
+				}
+				const auto           one = Gems::OneMipDds(head, plan->width, plan->height, window.Bytes());
+				DirectX::TexMetadata meta{};
+				if (one.empty() || FAILED(DirectX::LoadFromDDSMemory(one.data(), one.size(), DirectX::DDS_FLAGS_EXPAND_LUMINANCE, &meta, loaded))) {
 					return false;
 				}
 				image = loaded.GetImage(0, 0, 0);
-				if (!image || image->slicePitch != window.Bytes().size()) {
-					return false;
-				}
-				std::memcpy(image->pixels, window.Bytes().data(), window.Bytes().size());
 			} else {
-				// a file smaller than a header with its DX10 part, or a legacy layout: decoded whole
+				// a file smaller than a header with its DX10 part, or a legacy layout: decoded whole; luminance read as grey either way
 				if (!readWhole) {
 					whole = head;
 				}
 				DirectX::TexMetadata meta{};
-				if (whole.empty() || FAILED(DirectX::LoadFromDDSMemory(whole.data(), whole.size(), DirectX::DDS_FLAGS_NONE, &meta, loaded))) {
+				if (whole.empty() || FAILED(DirectX::LoadFromDDSMemory(whole.data(), whole.size(), DirectX::DDS_FLAGS_EXPAND_LUMINANCE, &meta, loaded))) {
 					return false;
 				}
 				std::size_t mip = 0;
