@@ -2030,12 +2030,10 @@ namespace Plugin
 					a_look.glow = GameGlow(a_model);
 				}
 			}
-			if (const auto measured = a_star || a_named ? std::nullopt : MeasuredColor(a_model)) {
-				// the color the game shows for this gem, measured off its own pictures: its light wears it, not another glow
-				Gems::WearFixedColor(a_look, *measured);
-				++fromPicture;
-			} else if (const auto seen = a_star || packed ? std::nullopt : SeenColor(a_model, a_named)) {
-				a_look.rgb = *seen;
+			// the color the game shows for this gem, measured off its own pictures, before the color a picture of its files shows
+			const auto measured = a_star || a_named ? std::nullopt : MeasuredColor(a_model);
+			const auto seen = measured || a_star || packed ? std::nullopt : SeenColor(a_model, a_named);
+			if (Gems::WearPictureColor(a_look, measured, seen)) {
 				++fromPicture;
 			} else if (const auto eye = a_star ? EyeColor(a_model, Gems::StarEyeColorOf) : std::nullopt) {
 				a_look.rgb = *eye;

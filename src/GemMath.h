@@ -930,6 +930,21 @@ namespace Gems
 		a_look.glowAlways = false;
 	}
 
+	// a plain gem's picture color: its measured row first (the two tables share files) and over its own glow, else its seen row,
+	// which only colors it. False when neither read
+	inline bool WearPictureColor(Look& a_look, const std::optional<Rgb>& a_measured, const std::optional<Rgb>& a_seen) noexcept
+	{
+		if (a_measured) {
+			WearFixedColor(a_look, *a_measured);
+			return true;
+		}
+		if (a_seen) {
+			a_look.rgb = *a_seen;
+			return true;
+		}
+		return false;
+	}
+
 	// a game gem wears its size's set color, as given, whatever the texture pack dressing it; a_communityShaders: its DLL is loaded,
 	// inverse square or not (his greater and grand baby blue are ENB's and Vanilla's)
 	inline void WearGameSetColor(Look& a_look, bool a_communityShaders) noexcept
