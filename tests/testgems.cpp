@@ -562,6 +562,7 @@ namespace
 		CHECK(HandBack(hb, "Subtle Light; for #1 = Gems", true) && HandedBack(hb, "subtle light; FOR #1 = gems") && !HandedBack(hb, "Subtle Light"));
 		CHECK(!HandBack(hb, "SUBTLE LIGHT; FOR #1 = GEMS", true) && hb.handBack.size() == 1);
 		CHECK(!HandBack(hb, "   ", true) && !HandBack(hb, std::string(kLongestModName + 1, 'x'), true) && !HandBack(hb, "a\tb", true) && hb.handBack.size() == 1);
+		CHECK(!HandBack(hb, "Subtle\xEF\xBF\xBDLight", true) && hb.handBack.size() == 1);  // a damaged name is skipped
 		hb.modelLights = true;
 		std::stringstream hbOut;
 		WriteSettings(hb, hbOut);

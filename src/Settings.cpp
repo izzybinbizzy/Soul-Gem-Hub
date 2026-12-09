@@ -15,11 +15,12 @@ namespace Plugin
 		constexpr const char* kPath = "Data/SKSE/Plugins/SoulGemHub/Settings.ini";
 
 		std::mutex       gLock;
-		Gems::Settings   gS;                        // under gLock
-		std::atomic_bool gUnread{ false };          // the file is there and was not read whole: never written over this session
-		std::atomic_bool gDamaged{ false };         // held unread only for a few letters that are not UTF-8: its values are used
-		std::atomic_bool gAdvancedUnread{ false };  // set once, after gUnreadFiles: an Advanced Settings file was not read whole
-		std::string      gUnreadFiles;              // the files not read whole, by name, written once before gAdvancedUnread
+		Gems::Settings   gS;                         // under gLock
+		std::atomic_bool gUnread{ false };           // the file is there and was not read whole: never written over this session
+		std::atomic_bool gDamaged{ false };          // held unread only for a few letters that are not UTF-8: its values are used
+		std::atomic_bool gAdvancedUnread{ false };   // set once, after gUnreadFiles: an Advanced Settings file was not read whole
+		std::atomic_bool gAdvancedDamaged{ false };  // set once: an Advanced Settings file was read with a few letters that are not UTF-8
+		std::string      gUnreadFiles;               // the files not read whole, by name, written once before gAdvancedUnread
 	}
 
 	// the Advanced Settings file (AdvancedSettings.h): the fine values the menu does not show, read once here before any light is made - the
@@ -37,6 +38,9 @@ namespace Plugin
 				gUnreadFiles += (gUnreadFiles.empty() ? "" : ", ") + file;
 			}
 			gAdvancedUnread.store(true, std::memory_order_release);
+		}
+		if (r.damaged) {
+			gAdvancedDamaged.store(true, std::memory_order_release);
 		}
 		Gems::gTuning = Gems::TuningOf(r.values);
 		SKSE::log::info("advanced settings: {} value(s) of {} read in {}{}", r.read, Gems::kAdvancedKnobs.size(), folder.string(),
@@ -92,6 +96,7 @@ namespace Plugin
 	bool SettingsDamaged() noexcept { return gDamaged.load(std::memory_order_relaxed); }
 
 	std::string AdvancedUnread() { return gAdvancedUnread.load(std::memory_order_acquire) ? gUnreadFiles : std::string{}; }
+	bool        AdvancedDamaged() noexcept { return gAdvancedDamaged.load(std::memory_order_acquire); }
 
 	// written beside the file and moved over it (as Dynamic Wards and Illuminated save theirs): a crash or a full disk mid-write
 	// leaves the old file, never half of one. One save at a time, each with its own snapshot

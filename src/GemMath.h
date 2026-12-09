@@ -1137,6 +1137,8 @@ namespace Gems
 	inline constexpr std::string_view kUnnamedMod = "another mod";
 	// the most mods handed their gems back, and the longest name one goes by (a folder's name)
 	inline constexpr std::size_t kMostHandedBack = 64, kLongestModName = 260;
+	// the mark SettingsFile writes for each byte that was no UTF-8 (U+FFFD): a text value holding it is damaged and skipped
+	inline constexpr std::string_view kDamageMark = "\xEF\xBF\xBD";
 
 	struct Settings
 	{
@@ -1235,8 +1237,8 @@ namespace Gems
 		return std::ranges::any_of(a_s.handBack, [a_mod](const std::string& a_name) { return SameText(a_name, a_mod); });
 	}
 
-	// a mod's gems handed back to its light (a_back), or taken again; false when nothing changed - the name is empty, too long or
-	// not plain text, or the list is full
+	// a mod's gems handed back to its light (a_back), or taken again; false when nothing changed - the name is empty, too long,
+	// not plain text or damaged, or the list is full
 	inline bool HandBack(Settings& a_s, std::string_view a_mod, bool a_back)
 	{
 		const auto mod = Trim(a_mod);
@@ -1249,7 +1251,8 @@ namespace Gems
 			return true;
 		}
 		const bool plain = std::ranges::none_of(mod, [](unsigned char a_c) { return a_c < 0x20; });
-		if (it != a_s.handBack.end() || mod.empty() || mod.size() > kLongestModName || !plain || a_s.handBack.size() >= kMostHandedBack) {
+		const bool damaged = mod.find(kDamageMark) != std::string_view::npos;
+		if (it != a_s.handBack.end() || mod.empty() || mod.size() > kLongestModName || !plain || damaged || a_s.handBack.size() >= kMostHandedBack) {
 			return false;
 		}
 		a_s.handBack.emplace_back(mod);
