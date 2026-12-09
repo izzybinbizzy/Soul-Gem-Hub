@@ -367,6 +367,15 @@ namespace
 		CHECK(pb && pb->family == Family::kPraedys && pb->kind == Kind::kBlack && pb->rgb == praedyBlack);
 		auto pp = LookOfModel("clutter\\soulgem\\soulgempetty01Full.nif", false);
 		CHECK(pp && pp->kind == Kind::kPetty && pp->rgb == praedyPetty);
+		const Rgb  praedyLesser{ 50, 190, 255 };
+		const Rgb  praedyCommon{ 44, 189, 255 };
+		const Rgb  praedyGreater{ 40, 183, 255 };
+		const auto pl = LookOfModel("clutter\\soulgem\\soulgemlesser01Full.nif", false);
+		CHECK(pl && pl->family == Family::kPraedys && pl->kind == Kind::kLesser && pl->rgb == praedyLesser);
+		const auto pc = LookOfModel("clutter\\soulgem\\soulgemcommon01Full.nif", false);
+		CHECK(pc && pc->family == Family::kPraedys && pc->kind == Kind::kCommon && pc->rgb == praedyCommon);
+		const auto pg = LookOfModel("clutter\\soulgem\\soulgemgreater01Full.nif", false);
+		CHECK(pg && pg->family == Family::kPraedys && pg->kind == Kind::kGreater && pg->rgb == praedyGreater);
 		CHECK(LookOfModel("clutter\\soulgem\\soulgemgrand01fullcommon.nif", false)->family == Family::kPraedys);
 		// Rustic's _full models only with its plugin loaded (another mod ships the same names)
 		auto r = LookOfModel("Clutter\\SoulGem\\SoulGemLesser_full.nif", true);
@@ -737,6 +746,26 @@ namespace
 		// a game gem under a pack takes only its model's row in that texture: none without a model, none for a pair no take measured
 		const std::array<std::uint64_t, 0> noNamed{};
 		CHECK(!MeasuredPairColor(noNamed, packFile) && !MeasuredPairColor(noFile, wearsOther));
+		// a plain gem's picture color: the measured row before the seen one, and over the gem's own glow; a seen row only colors it
+		const Rgb measuredRow{ 10, 20, 255 }, seenRow{ 255, 20, 10 }, ownGlow{ 1, 2, 3 };
+		Look      bothRows;
+		bothRows.glow = ownGlow;
+		CHECK(WearPictureColor(bothRows, measuredRow, seenRow) && bothRows.rgb == measuredRow && !bothRows.glow);
+		Look seenOnly;
+		seenOnly.glow = ownGlow;
+		CHECK(WearPictureColor(seenOnly, std::nullopt, seenRow) && seenOnly.rgb == seenRow && seenOnly.glow == ownGlow);
+		Look noRow;
+		CHECK(!WearPictureColor(noRow, std::nullopt, std::nullopt) && noRow.rgb == (Rgb{ 255, 255, 255 }));
+		// a file both tables list in different colors wears the measured one
+		const auto sharedRow = std::ranges::find_if(kMeasuredColors, [](const MeasuredColor& a_row) {
+			const auto seenColor = SeenColorOf(a_row.hash);
+			return seenColor && *seenColor != (Rgb{ a_row.r, a_row.g, a_row.b });
+		});
+		if (sharedRow != kMeasuredColors.end()) {
+			Look sharedGem;
+			CHECK(WearPictureColor(sharedGem, MeasuredColorOf(sharedRow->hash), SeenColorOf(sharedRow->hash)));
+			CHECK(sharedGem.rgb == (Rgb{ sharedRow->r, sharedRow->g, sharedRow->b }));
+		}
 		// New Filled Soul Gems' texture sets on the game's models (GemLights.cpp SwapMeasured): the petty in the common set by its pair
 		// row (its three sizes read apart, so that set has no row of its own), the grand set and the black set by their own rows
 		constexpr std::uint64_t            newFilledCommonSet = 0x1B1AB34DE690E2DAULL, gamePettyModel = 0xB8F31CDE569730CDULL;
