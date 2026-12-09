@@ -67,10 +67,12 @@ namespace Plugin
 
 	// ------------------------------------------------------------------ Settings.cpp: SoulGemHub\Settings.ini, written by the menu
 	void                         LoadSettings();
-	void                         LoadAdvanced();             // the Advanced Settings file, once at game start, before any light (Gems::gTuning)
-	bool                         SaveSettings();             // any thread; false when the file could not be written (logged)
-	[[nodiscard]] bool           SettingsUnread() noexcept;  // the file is there and was not read whole: nothing saved this session
-	[[nodiscard]] std::string    AdvancedUnread();           // the Advanced Settings files not read whole, by name, or empty: their values are not used
+	void                         LoadAdvanced();              // the Advanced Settings file, once at game start, before any light (Gems::gTuning)
+	bool                         SaveSettings();              // any thread; false when the file could not be written (logged)
+	[[nodiscard]] bool           SettingsUnread() noexcept;   // the file is there and was not read whole: nothing saved this session
+	[[nodiscard]] bool           SettingsDamaged() noexcept;  // held unread only for a few letters that are not UTF-8: its values are used
+	[[nodiscard]] std::string    AdvancedUnread();            // the Advanced Settings files not read whole, by name, or empty: their values are not used
+	[[nodiscard]] bool           AdvancedDamaged() noexcept;  // an Advanced Settings file read with a few letters that are not UTF-8: its readable values used
 	[[nodiscard]] Gems::Settings SettingsNow();
 	void                         SetSettings(const Gems::Settings& a_settings);  // clamped; the caller saves and applies
 	// one change made under the lock, so a menu change and a DevBench change at the same moment both land; clamped
