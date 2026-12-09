@@ -40,7 +40,7 @@ namespace
 #define CHECK(x) Check((x), #x, __LINE__)
 
 	// the fewest checks a whole run makes (raise it when checks are added; lower it only when checks are removed on purpose)
-	constexpr int kFloor = 294 + 7 + FloorLightChecks::kCount + AdvancedSettingsChecks::kCount + AdvancedSettingsChecks::kTableCount +
+	constexpr int kFloor = 294 + 16 + FloorLightChecks::kCount + AdvancedSettingsChecks::kCount + AdvancedSettingsChecks::kTableCount +
 	                       AdvancedSettingsChecks::kShippedCount + Po3TweaksChecks::kCount + SettingsFileChecks::kCount;
 
 	using namespace Gems;
@@ -761,6 +761,7 @@ namespace
 			const auto seenColor = SeenColorOf(a_row.hash);
 			return seenColor && *seenColor != (Rgb{ a_row.r, a_row.g, a_row.b });
 		});
+		CHECK(sharedRow != kMeasuredColors.end());
 		if (sharedRow != kMeasuredColors.end()) {
 			Look sharedGem;
 			CHECK(WearPictureColor(sharedGem, MeasuredColorOf(sharedRow->hash), SeenColorOf(sharedRow->hash)));
