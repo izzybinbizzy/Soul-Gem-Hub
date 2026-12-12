@@ -22,6 +22,7 @@ namespace Plugin
 		std::atomic_bool gAdvancedDamaged{ false };  // set once: an Advanced Settings file was read with a few letters that are not UTF-8
 		std::string      gUnreadFiles;               // the files not read whole, by name, written once before gAdvancedUnread
 		std::atomic_bool gSettingsTaken{ false };    // gS took the file's values (a failure after that leaves them read, not held)
+		std::atomic_bool gAdvancedTaken{ false };    // gTuning took the Advanced Settings' values (likewise)
 	}
 
 	// the Advanced Settings file (AdvancedSettings.h): the fine values the menu does not show, read once here before any light is made - the
@@ -47,6 +48,7 @@ namespace Plugin
 			gAdvancedDamaged.store(true, std::memory_order_release);
 		}
 		Gems::gTuning = Gems::TuningOf(r.values);
+		gAdvancedTaken.store(true, std::memory_order_release);
 		for (const auto& warning : r.warnings) {
 			SKSE::log::warn("advanced settings: {}", warning);
 		}
@@ -102,11 +104,12 @@ namespace Plugin
 	bool SettingsUnread() noexcept { return gUnread.load(std::memory_order_relaxed); }
 
 	// LoadSettings threw: a file that is there and whose values were not taken is held as unread, so no save this session writes the
-	// defaults over it; one not there (a first start) holds nothing to keep, and one that cannot even be looked at counts as there
-	void MarkSettingsUnread() noexcept
+	// defaults over it; one not there (a first start) holds nothing to keep, and one that cannot even be looked at counts as there.
+	// Returns what happened, for the log line
+	const char* MarkSettingsUnread() noexcept
 	{
 		if (gSettingsTaken.load(std::memory_order_relaxed)) {
-			return;
+			return "its values were read and are used (only their log lines failed)";
 		}
 		bool there = true;
 		try {
@@ -114,13 +117,23 @@ namespace Plugin
 			there = std::filesystem::exists(kPath, ec) || ec;
 		} catch (...) {
 		}
-		if (there) {
-			gUnread.store(true, std::memory_order_relaxed);
+		if (!there && !gUnread.load(std::memory_order_relaxed)) {
+			return "every setting keeps its default this session (there is no file yet, so a save writes one)";
 		}
+		gUnread.store(true, std::memory_order_relaxed);
+		return "every setting keeps its default this session and the file is not saved over";
 	}
 
-	// LoadAdvanced threw before its values were taken: they keep their defaults, and the menu names the Advanced Settings (AdvancedUnread)
-	void MarkAdvancedUnread() noexcept { gAdvancedUnread.store(true, std::memory_order_release); }
+	// LoadAdvanced threw: before its values were taken they keep their defaults and the menu names the Advanced Settings (AdvancedUnread);
+	// after, only a log line was lost. Returns what happened, for the log line
+	const char* MarkAdvancedUnread() noexcept
+	{
+		if (gAdvancedTaken.load(std::memory_order_acquire)) {
+			return "its values were read and are used (only their log lines failed)";
+		}
+		gAdvancedUnread.store(true, std::memory_order_release);
+		return "every value keeps its default this session";
+	}
 
 	bool SettingsDamaged() noexcept { return gDamaged.load(std::memory_order_relaxed); }
 

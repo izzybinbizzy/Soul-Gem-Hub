@@ -70,8 +70,8 @@ namespace Plugin
 	void                         LoadAdvanced();                 // the Advanced Settings file, once at game start, before any light (Gems::gTuning)
 	bool                         SaveSettings();                 // any thread; false when the file could not be written (logged)
 	[[nodiscard]] bool           SettingsUnread() noexcept;      // the file is there and was not read whole: nothing saved this session
-	void                         MarkSettingsUnread() noexcept;  // LoadSettings threw: a file there whose values were not taken is held
-	void                         MarkAdvancedUnread() noexcept;  // LoadAdvanced threw: its values keep their defaults, the menu says so
+	const char*                  MarkSettingsUnread() noexcept;  // LoadSettings threw: a file there whose values were not taken is held
+	const char*                  MarkAdvancedUnread() noexcept;  // LoadAdvanced threw: values not yet taken keep their defaults, the menu says so
 	[[nodiscard]] bool           SettingsDamaged() noexcept;     // held unread only for a few letters that are not UTF-8: its values are used
 	[[nodiscard]] std::string    AdvancedUnread();               // the Advanced Settings files not read whole, by name, or empty: their values are not used
 	[[nodiscard]] bool           AdvancedDamaged() noexcept;     // an Advanced Settings file read with a few letters that are not UTF-8: its readable values used
