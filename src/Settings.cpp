@@ -189,7 +189,7 @@ namespace Plugin
 
 	namespace
 	{
-		// clamped, in steps of 5 (the menu's steps), whoever set it - the menu, DevBench or the file; under gLock
+		// clamped, in steps of 5 (the menu's steps), whoever set it - the menu, DevBench or the file
 		void Clamp(Gems::Settings& a_s)
 		{
 			a_s.brightness = std::clamp((std::clamp(a_s.brightness, Gems::kBrightnessMin, Gems::kBrightnessMax) + 2) / 5 * 5, Gems::kBrightnessMin, Gems::kBrightnessMax);
@@ -199,17 +199,21 @@ namespace Plugin
 		}
 	}
 
+	// both build the new settings in a copy and move it in whole: a copy or change that throws halfway leaves gS as it was
 	void SetSettings(const Gems::Settings& a_settings)
 	{
+		Gems::Settings next = a_settings;
+		Clamp(next);
 		std::scoped_lock l{ gLock };
-		gS = a_settings;
-		Clamp(gS);
+		gS = std::move(next);
 	}
 
 	void UpdateSettings(const std::function<void(Gems::Settings&)>& a_change)
 	{
 		std::scoped_lock l{ gLock };
-		a_change(gS);
-		Clamp(gS);
+		Gems::Settings   next = gS;
+		a_change(next);
+		Clamp(next);
+		gS = std::move(next);
 	}
 }
