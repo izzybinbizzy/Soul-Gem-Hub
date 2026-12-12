@@ -21,6 +21,8 @@ namespace Plugin
 		std::atomic_bool gAdvancedUnread{ false };   // set once, after gUnreadFiles: an Advanced Settings file was not read whole
 		std::atomic_bool gAdvancedDamaged{ false };  // set once: an Advanced Settings file was read with a few letters that are not UTF-8
 		std::string      gUnreadFiles;               // the files not read whole, by name, written once before gAdvancedUnread
+		std::atomic_bool gSettingsTaken{ false };    // gS took the file's values (a failure after that leaves them read, not held)
+		std::atomic_bool gAdvancedTaken{ false };    // gTuning took the Advanced Settings' values (likewise)
 	}
 
 	// the Advanced Settings file (AdvancedSettings.h): the fine values the menu does not show, read once here before any light is made - the
@@ -30,12 +32,15 @@ namespace Plugin
 		bool       wrote = false;
 		const auto folder = std::filesystem::path(kPath).parent_path();
 		const auto r = AdvancedSettings::Load(folder, Gems::kAdvancedTitle, Gems::kAdvancedKnobs, wrote);
-		for (const auto& warning : r.warnings) {
-			SKSE::log::warn("advanced settings: {}", warning);
-		}
+		// the flags and the values first, so a failure in a name or a log line below loses only that: the names are written before
+		// the flag that publishes them (a name that cannot be made leaves none, and the menu names the Advanced Settings itself)
 		if (r.failed) {
-			for (const auto& file : r.unread) {
-				gUnreadFiles += (gUnreadFiles.empty() ? "" : ", ") + file;
+			try {
+				for (const auto& file : r.unread) {
+					gUnreadFiles += (gUnreadFiles.empty() ? "" : ", ") + file;
+				}
+			} catch (...) {
+				gUnreadFiles.clear();
 			}
 			gAdvancedUnread.store(true, std::memory_order_release);
 		}
@@ -43,6 +48,10 @@ namespace Plugin
 			gAdvancedDamaged.store(true, std::memory_order_release);
 		}
 		Gems::gTuning = Gems::TuningOf(r.values);
+		gAdvancedTaken.store(true, std::memory_order_release);
+		for (const auto& warning : r.warnings) {
+			SKSE::log::warn("advanced settings: {}", warning);
+		}
 		SKSE::log::info("advanced settings: {} value(s) of {} read in {}{}", r.read, Gems::kAdvancedKnobs.size(), folder.string(),
 			wrote ? "; the file was missing a value and was written whole" : "");
 		SKSE::log::info("advanced settings: {}", AdvancedSettings::Changed(Gems::kAdvancedKnobs, r.values));
@@ -67,6 +76,7 @@ namespace Plugin
 			SKSE::log::info("settings: the file held the old default of whose light (another mod's lights) with no pick of the player's - it moves to our lights");
 		}
 		SetSettings(read);  // in the menu's steps of 5, as every other way in
+		gSettingsTaken = true;
 		const auto  s = SettingsNow();
 		std::string off;
 		for (std::size_t i = 0; i < Gems::kGemSwitches; ++i) {
@@ -93,10 +103,49 @@ namespace Plugin
 
 	bool SettingsUnread() noexcept { return gUnread.load(std::memory_order_relaxed); }
 
+	// LoadSettings threw: a file that is there and whose values were not taken is held as unread, so no save this session writes the
+	// defaults over it; one not there (a first start) holds nothing to keep, and one that cannot even be looked at counts as there.
+	// Returns what happened, for the log line
+	const char* MarkSettingsUnread() noexcept
+	{
+		if (gSettingsTaken.load(std::memory_order_relaxed)) {
+			return "its values were read and are used (only their log lines failed)";
+		}
+		bool there = true;
+		try {
+			std::error_code ec;
+			there = std::filesystem::exists(kPath, ec) || ec;
+		} catch (...) {
+		}
+		if (!there && !gUnread.load(std::memory_order_relaxed)) {
+			return "every setting keeps its default this session (there is no file yet, so a save writes one)";
+		}
+		gUnread.store(true, std::memory_order_relaxed);
+		return "every setting keeps its default this session and the file is not saved over";
+	}
+
+	// LoadAdvanced threw: before its values were taken they keep their defaults and the menu names the Advanced Settings (AdvancedUnread);
+	// after, only a log line was lost. Returns what happened, for the log line
+	const char* MarkAdvancedUnread() noexcept
+	{
+		if (gAdvancedTaken.load(std::memory_order_acquire)) {
+			return "its values were read and are used (only their log lines failed)";
+		}
+		gAdvancedUnread.store(true, std::memory_order_release);
+		return "every value keeps its default this session";
+	}
+
 	bool SettingsDamaged() noexcept { return gDamaged.load(std::memory_order_relaxed); }
 
-	std::string AdvancedUnread() { return gAdvancedUnread.load(std::memory_order_acquire) ? gUnreadFiles : std::string{}; }
-	bool        AdvancedDamaged() noexcept { return gAdvancedDamaged.load(std::memory_order_acquire); }
+	std::string AdvancedUnread()
+	{
+		if (!gAdvancedUnread.load(std::memory_order_acquire)) {
+			return {};
+		}
+		// a failed read that could store no file name (no memory then) still names the Advanced Settings, so the menu keeps its warning
+		return gUnreadFiles.empty() ? std::string(Gems::kAdvancedTitle) + " - Advanced Settings" : gUnreadFiles;
+	}
+	bool AdvancedDamaged() noexcept { return gAdvancedDamaged.load(std::memory_order_acquire); }
 
 	// written beside the file and moved over it (as Dynamic Wards and Illuminated save theirs): a crash or a full disk mid-write
 	// leaves the old file, never half of one. One save at a time, each with its own snapshot
