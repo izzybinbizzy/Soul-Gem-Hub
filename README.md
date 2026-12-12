@@ -22,8 +22,9 @@ page: the blocked mods' gem models, and the color textures those models name, ar
 then the file size) and their own file names listed; the game's files and every allowed mod's are left out.
 `python "perm signatures.py"` writes the header, `python "perm signatures.py" --check` says whether it is current, and
 `--selftest` checks its hash and path rules against the plugin's own. When an author allows it, that mod comes off the
-script's `BLOCKED` list and the header is generated again; an author who withdraws goes back on that list the same day, and the
-header is generated again and the plugin rebuilt and released, so the shipped plugin leaves that mod unlit.
+script's `BLOCKED` list, the header is generated again and the plugin rebuilt and released (until then the shipped plugin still
+leaves that mod unlit); an author who withdraws goes back on that list the same day, and the header is generated again and the
+plugin rebuilt and released, so the shipped plugin leaves that mod unlit.
 Today the list is empty: every soul gem mod is lit.
 
 ## Requires

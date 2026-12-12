@@ -99,7 +99,7 @@ namespace Plugin
 					return DevBenchGlue::Refusal("glow needs ref, a placed gem's form id in hex");
 				}
 				auto now = DevBenchGlue::OnMainThread([id]() { return json::parse(GlowNow(id), nullptr, false); });
-				return now ? *now : DevBenchGlue::NotRunYet();
+				return now ? *now : DevBenchGlue::NotRunYet("soulgemhub.control action=glow with the same ref (inspect holds no glow)");
 			}
 			if (action == "rescan") {
 				if (!Later("devbench rescan", []() { ApplyNow(); })) {
