@@ -120,6 +120,8 @@ namespace Plugin
 		if (!there && !gUnread.load(std::memory_order_relaxed)) {
 			return "every setting keeps its default this session (there is no file yet, so a save writes one)";
 		}
+		// the defaults are in use, so the menu must not say a damaged file's values are
+		gDamaged.store(false, std::memory_order_relaxed);
 		gUnread.store(true, std::memory_order_relaxed);
 		return "every setting keeps its default this session and the file is not saved over";
 	}
