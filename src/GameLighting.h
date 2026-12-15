@@ -56,6 +56,7 @@ namespace GameLighting
 		bool     shaderAddOn{ false };            // the 1.4.6 add-on's shader file is in Data (logged; it counts only with the DLL)
 		bool     shaderAddOnOff{ false };         // ... it is there with code, but Community Shaders does not load it (logged)
 		bool     shaderInLightLimitFix{ false };  // Light Limit Fix's attenuation names InverseSquare (the same)
+		bool     shadowSystem{ false };           // the shader mod gives many local lights a shadow of their own (Detail::ShadowSystem)
 		bool     enb{ false };                    // a loaded module exports ENBGetSDKVersion
 		bool     enbFilesLeft{ false };           // enbseries.ini / enblocal.ini in the game folder (logged only)
 		bool     modulesListed{ true };           // false: the module list could not be read, so no ENB was assumed
@@ -201,6 +202,26 @@ namespace GameLighting
 			return there;
 		}
 
+		// whether the shader mod schedules local shadows itself: Open Shaders (its demand shader, its scheduler not switched off) or
+		// Bottled Shaders with Local Light Shadows on. Elsewhere a shadow light lives off the game's four slots and one past them is
+		// drawn by nobody, so a light handed over as a shadow light would go dark
+		[[nodiscard]] inline bool ShadowSystem(const std::filesystem::path& a_root, bool& a_unread)
+		{
+			const bool demand = There(a_root / "Data/Shaders/LightLimitFix/ShadowDemandCS.hlsl", a_unread);
+			const bool cache = There(a_root / "Data/Shaders/LightLimitFix/LocalShadowCopyCS.hlsl", a_unread);
+			if ((!demand && !cache) || DisabledAtBoot(a_root, "LightLimitFix")) {
+				return false;
+			}
+			const auto part = [](const nlohmann::json& a_in, const char* a_key) { return a_in.contains(a_key) ? a_in.at(a_key) : nlohmann::json{}; };
+			const auto on = [](const nlohmann::json& a_switch, bool a_default) { return a_switch.is_boolean() ? a_switch.get<bool>() : a_default; };
+			const auto folder = a_root / "Data/SKSE/Plugins/CommunityShaders";
+			auto       section = part(CsSettings(folder / "SettingsUser.json"), "Light Limit Fix");
+			if (section.is_null()) {
+				section = part(CsSettings(folder / "SettingsDefault.json"), "Light Limit Fix");
+			}
+			return demand ? on(part(part(section, "ShadowSettings"), "Enabled"), true) : on(part(section, "EnableLocalShadows"), false);
+		}
+
 		[[nodiscard]] inline std::optional<bool> EnbLoaded()
 		{
 			std::vector<HMODULE> modules(256);
@@ -276,6 +297,7 @@ namespace GameLighting
 			const auto inLlf = Detail::FileNames(root / "Data/Shaders/LightLimitFix/Attenuation.hlsli", "InverseSquare");
 			out.shaderInLightLimitFix = inLlf.value_or(false);
 			shaderUnread = shaderUnread || !inLlf.has_value();
+			out.shadowSystem = out.communityShaders && Detail::ShadowSystem(root, shaderUnread);
 			const bool series = Detail::There(root / "enbseries.ini", enbUnread);
 			const bool local = Detail::There(root / "enblocal.ini", enbUnread);
 			out.enbFilesLeft = series || local;
@@ -309,13 +331,13 @@ namespace GameLighting
 		Lines      out;
 		out.info = std::format(
 			"lighting: {} (found by itself - CommunityShaders.dll {}, inverse square shader {}{}, in Light Limit Fix {}{}, ENB running {}, "
-			"ENB settings in the game folder {}{}); lights drawn {}",
+			"ENB settings in the game folder {}{}); lights drawn {}, shadows for many lights {}",
 			Name(a_found.lighting), a_found.communityShaders ? "loaded" : "not loaded",
 			a_found.shaderAddOn ? "installed" :
 								  (a_found.shaderAddOnOff ? "installed but not loaded by Community Shaders (its log, or its feature file and boot switch)" : "not installed"),
 			addOnLeft ? " - left over, not used" : "", a_found.shaderInLightLimitFix ? "yes" : "no", llfLeft ? " - left over, not used" : "",
 			a_found.enb ? "yes" : "no",
-			a_found.enbFilesLeft ? "yes" : "no", enbLeft ? " - left over, not used" : "", a_found.inverseSquare ? "inverse square" : "plain");
+			a_found.enbFilesLeft ? "yes" : "no", enbLeft ? " - left over, not used" : "", a_found.inverseSquare ? "inverse square" : "plain", a_found.shadowSystem ? "yes" : "no");
 		if (!a_found.shadersRead) {
 			out.warnings.emplace_back("lighting: the game folder or a shader file in it could not be read - a file that could not be read counts as not there");
 		}

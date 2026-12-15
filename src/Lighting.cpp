@@ -20,8 +20,9 @@ namespace Plugin
 	namespace
 	{
 		std::atomic<Lighting> gFound{ Lighting::kVanilla };
-		std::atomic<bool>     gShaderFiles{ false };  // an inverse square shader file is in Data (it counts only with the DLL)
-		std::atomic<bool>     gCsLoaded{ false };     // CommunityShaders.dll loaded: Light Limit Fix reads every light's first words
+		std::atomic<bool>     gShaderFiles{ false };   // an inverse square shader file is in Data (it counts only with the DLL)
+		std::atomic<bool>     gShadowSystem{ false };  // the shader mod gives many lights a shadow of their own
+		std::atomic<bool>     gCsLoaded{ false };      // CommunityShaders.dll loaded: Light Limit Fix reads every light's first words
 		std::atomic<bool>     gInverseSquare{ false };
 		std::atomic<bool>     gEnbRunning{ false }, gEnbFiles{ false };
 		std::atomic<bool>     gRead{ false };  // ReadLighting ran: before it nothing was looked at
@@ -34,6 +35,7 @@ namespace Plugin
 		const auto found = GameLighting::Read(logs ? *logs / "CommunityShaders.log" : std::filesystem::path{});
 		gShaderFiles = found.shaderAddOn || found.shaderInLightLimitFix;
 		gCsLoaded = found.communityShaders;
+		gShadowSystem = found.shadowSystem;
 		gInverseSquare = found.inverseSquare;
 		gEnbRunning = found.enb;
 		gEnbFiles = found.enbFilesLeft;
@@ -64,6 +66,11 @@ namespace Plugin
 	bool LightLimitFix()
 	{
 		return gCsLoaded.load();
+	}
+
+	bool ShadowSystem()
+	{
+		return gShadowSystem.load();
 	}
 
 	std::string LightingReport()

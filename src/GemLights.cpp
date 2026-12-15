@@ -102,8 +102,8 @@ namespace Plugin
 		}
 
 		// a light already attached and updated once, registered as ReLight registers its own: dynamic, kept inside its cell (portal
-		// strict), lighting land and water too. On Community Shaders a shadow light (his checklist 1327): its own shadow system
-		// picks which lights get a slot; Vanilla and ENB keep their few slots for the spell mods' hand shadows
+		// strict), lighting land and water too. A shadow light where the shader mod gives many lights a shadow of their own; anywhere
+		// else the game's few slots stay free for the spell mods' hand shadows
 		[[nodiscard]] RE::BSLight* AddToScene(RE::ShadowSceneNode* a_scene, RE::NiPointLight* a_light, bool a_shadow)
 		{
 			RE::ShadowSceneNode::LIGHT_CREATE_PARAMS params{};
@@ -1406,9 +1406,9 @@ namespace Plugin
 			Follow(a_kept, a_s);
 			RE::NiUpdateData update{};
 			light->Update(update);
-			auto* bs = AddToScene(a_scene, light, LightLimitFix());
+			auto* bs = AddToScene(a_scene, light, ShadowSystem());
 			// a scene that refuses a shadow light (its shadow lights all taken) still takes the plain one: the gem stays lit
-			if (!bs && LightLimitFix()) {
+			if (!bs && ShadowSystem()) {
 				bs = AddToScene(a_scene, light, false);
 			}
 			if (!bs) {

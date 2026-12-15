@@ -63,6 +63,7 @@ namespace Plugin
 	[[nodiscard]] const char* LightingName(Lighting a_lighting);
 	[[nodiscard]] bool        InverseSquare();  // the lights are written in Community Shaders' inverse-square words
 	[[nodiscard]] bool        LightLimitFix();  // CommunityShaders.dll is loaded: a light of ours carries Light Limit Fix's words, inverse square or not
+	[[nodiscard]] bool        ShadowSystem();   // Open Shaders, or Bottled Shaders with Local Light Shadows on: a shadow light of ours past the game's four slots stays lit
 	[[nodiscard]] std::string LightingReport();
 
 	// ------------------------------------------------------------------ Settings.cpp: SoulGemHub\Settings.ini, written by the menu
@@ -114,5 +115,6 @@ namespace Plugin
 
 	// ------------------------------------------------------------------ Menu.cpp / DevBench.cpp
 	void RegisterMenu();
+	void ShowTestPage(bool a_open);  // devbench only, never saved: the settings page in a window of its own
 	void OfferToDevBench();
 }
