@@ -1954,12 +1954,23 @@ namespace Plugin
 						}
 						RequestLook(true);
 					}));
-				} else if (a_event && !a_event->opening && gGiveBackWaits.load(std::memory_order_relaxed)) {
-					// the removal queue may have waited out the pause: a fresh set of looks, or one look at the close could miss it
-					static_cast<void>(Later("menu closed", []() {
-						gGiveBackLooks = kWaitLooks;
-						RequestLook(false);
-					}));
+				} else if (a_event && !a_event->opening) {
+					if (gGiveBackWaits.load(std::memory_order_relaxed)) {
+						// the removal queue may have waited out the pause: a fresh set of looks, or one look at the close could miss it
+						static_cast<void>(Later("menu closed", []() {
+							gGiveBackLooks = kWaitLooks;
+							RequestLook(false);
+						}));
+					}
+					if (ShadowSystem()) {
+						// the shader mod's shadows switched off: the lights it would now leave out are made again as plain ones
+						static_cast<void>(Later("shader settings", []() {
+							if (ShadowSystemSwitchedOff()) {
+								DropAll(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]);
+								RequestLook(false);
+							}
+						}));
+					}
 				}
 				return RE::BSEventNotifyControl::kContinue;
 			}
