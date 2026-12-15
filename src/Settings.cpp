@@ -70,10 +70,10 @@ namespace Plugin
 			SKSE::log::warn("settings: {} is there but {}: {} this session and the file is left as it is", kPath, file.why,
 				file.Damaged() ? "its values are used" : "the defaults are used");
 		}
-		std::istringstream in(file.text);
-		Gems::Settings     read;
-		bool               whoMoved = false;
-		const auto         lines = Gems::ReadSettings(in, read, &whoMoved);
+		auto           in = SettingsFile::Lines(file.text);
+		Gems::Settings read;
+		bool           whoMoved = false;
+		const auto     lines = Gems::ReadSettings(in, read, &whoMoved);
 		if (whoMoved) {
 			SKSE::log::info("settings: the file held the old default of whose light (another mod's lights) with no pick of the player's - it moves to our lights");
 		}
@@ -150,6 +150,8 @@ namespace Plugin
 	// leaves the old file, never half of one. One save at a time, each with its own snapshot
 	bool SaveSettings()
 	{
+		static std::mutex writing;
+		std::scoped_lock  w{ writing };  // before the look: the save ahead of this one may have just found the file unread
 		if (gUnread) {
 			static std::atomic_bool told{ false };
 			if (!told.exchange(true)) {
@@ -157,8 +159,6 @@ namespace Plugin
 			}
 			return false;
 		}
-		static std::mutex  writing;
-		std::scoped_lock   w{ writing };
 		std::ostringstream out;
 		{
 			std::scoped_lock l{ gLock };

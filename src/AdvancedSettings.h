@@ -96,7 +96,6 @@ namespace AdvancedSettings
 			return out;
 		}
 
-		// a number as a warning shows it: the file's own way (AdvancedLayout::Number)
 		// a float as the number its shortest text names: 0.1f is 0.1, not 0.10000000149
 		[[nodiscard]] inline double AsWritten(float a_v) noexcept
 		{
@@ -108,6 +107,7 @@ namespace AdvancedSettings
 			return out;
 		}
 
+		// a number as a warning shows it: the file's own way (AdvancedLayout::Number)
 		[[nodiscard]] inline std::string Shown(float a_v, bool a_whole) { return AdvancedLayout::Number(a_v, a_whole); }
 
 		// how many single letters must be added, taken out or changed to turn one word into the other
@@ -130,8 +130,6 @@ namespace AdvancedSettings
 			return row.back();
 		}
 
-		// a key that is no setting, named; with the setting it is most likely a misspelling of (a few letters off, the nearer section first)
-		// when exactly one is nearest
 		// a text quoted from the file, cut to kMostQuoted bytes at the end of a whole UTF-8 letter (never inside one)
 		[[nodiscard]] inline std::string Quoted(std::string_view a_text)
 		{
@@ -184,6 +182,8 @@ namespace AdvancedSettings
 			return -kTenCap;
 		}
 
+		// a key that is no setting, named; with the setting it is most likely a misspelling of (a few letters off, the nearer section first)
+		// when exactly one is nearest
 		[[nodiscard]] inline std::string NoSetting(std::string_view a_shownSection, std::string_view a_section, std::string_view a_key,
 			std::span<const Knob> a_knobs)
 		{

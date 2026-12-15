@@ -411,7 +411,7 @@ namespace Plugin
 			SKSE::log::warn("SKSE Menu Framework is not installed or did not load, so there is no settings page; the settings file still applies");
 			return;
 		}
-		// on the main thread, where the page names are read off the game's translator
+		// on the main thread, once the translation file has been read there
 		Translation::WhenReady([]() {
 			SKSEMenuFramework::SetSection(Translation::MenuName("Illuminated - Soul Gem Hub"));
 			SKSEMenuFramework::AddSectionItem(Translation::MenuName("Settings"), RenderSettings);
