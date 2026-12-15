@@ -21,6 +21,7 @@ namespace Plugin
 		std::atomic_bool gAdvancedUnread{ false };   // set once, after gUnreadFiles: an Advanced Settings file was not read whole
 		std::atomic_bool gAdvancedDamaged{ false };  // set once: an Advanced Settings file was read with a few letters that are not UTF-8
 		std::string      gUnreadFiles;               // the files not read whole, by name, written once before gAdvancedUnread
+		std::atomic_bool gSettingsAbsent{ false };   // the load itself saw no Settings.ini (a first start)
 		std::atomic_bool gSettingsTaken{ false };    // gS took the file's values (a failure after that leaves them read, not held)
 		std::atomic_bool gAdvancedTaken{ false };    // gTuning took the Advanced Settings' values (likewise)
 	}
@@ -53,7 +54,7 @@ namespace Plugin
 			SKSE::log::warn("advanced settings: {}", warning);
 		}
 		SKSE::log::info("advanced settings: {} value(s) of {} read in {}{}", r.read, Gems::kAdvancedKnobs.size(), folder.string(),
-			wrote ? "; the file was missing a value and was written whole" : "");
+			wrote ? "; there was no file, so one was written at the defaults" : "");
 		SKSE::log::info("advanced settings: {}", AdvancedSettings::Changed(Gems::kAdvancedKnobs, r.values));
 	}
 
@@ -62,6 +63,7 @@ namespace Plugin
 		// a file that is there and could not be read whole keeps the defaults for this session (a damaged one its own values) and is
 		// never written over
 		const auto file = SettingsFile::Whole(kPath);
+		gSettingsAbsent = file.state == SettingsFile::State::kAbsent;
 		if (file.Unreadable()) {
 			gUnread = true;
 			gDamaged = file.Damaged();
@@ -104,20 +106,15 @@ namespace Plugin
 	bool SettingsUnread() noexcept { return gUnread.load(std::memory_order_relaxed); }
 
 	// LoadSettings threw: a file that is there and whose values were not taken is held as unread, so no save this session writes the
-	// defaults over it; one not there (a first start) holds nothing to keep, and one that cannot even be looked at counts as there.
+	// defaults over it; one the load itself found not there (a first start) holds nothing to keep.
 	// Returns what happened, for the log line
 	const char* MarkSettingsUnread() noexcept
 	{
 		if (gSettingsTaken.load(std::memory_order_relaxed)) {
-			return "its values were read and are used (only their log lines failed)";
+			return "the values it had taken stay in use (only the log lines after failed)";
 		}
-		bool there = true;
-		try {
-			std::error_code ec;
-			there = std::filesystem::exists(kPath, ec) || ec;
-		} catch (...) {
-		}
-		if (!there && !gUnread.load(std::memory_order_relaxed)) {
+		// the load's own look, never a new one: a file an editor moved aside for a moment would read as gone and be saved over
+		if (gSettingsAbsent.load(std::memory_order_relaxed) && !gUnread.load(std::memory_order_relaxed)) {
 			return "every setting keeps its default this session (there is no file yet, so a save writes one)";
 		}
 		// the defaults are in use, so the menu must not say a damaged file's values are
@@ -131,7 +128,7 @@ namespace Plugin
 	const char* MarkAdvancedUnread() noexcept
 	{
 		if (gAdvancedTaken.load(std::memory_order_acquire)) {
-			return "its values were read and are used (only their log lines failed)";
+			return "the values it had taken stay in use (only the log lines after failed)";
 		}
 		gAdvancedUnread.store(true, std::memory_order_release);
 		return "every value keeps its default this session";

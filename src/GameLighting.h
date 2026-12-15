@@ -158,8 +158,8 @@ namespace GameLighting
 		}
 
 		// the start of a file another program may still be writing (Community Shaders' log): its first a_most bytes, a last line cut
-		// there left out; nothing when it cannot be opened or read
-		[[nodiscard]] inline std::optional<std::string> ReadHead(const std::filesystem::path& a_file, std::size_t a_most)
+		// there left out (a_cut says so); nothing when it cannot be opened or read
+		[[nodiscard]] inline std::optional<std::string> ReadHead(const std::filesystem::path& a_file, std::size_t a_most, bool& a_cut)
 		{
 			std::ifstream in{ a_file, std::ios::binary };
 			if (!in) {
@@ -171,7 +171,8 @@ namespace GameLighting
 				return std::nullopt;
 			}
 			text.resize(static_cast<std::size_t>(in.gcount()));
-			if (text.size() == a_most) {
+			a_cut = text.size() == a_most;
+			if (a_cut) {
 				const auto lastEnd = text.rfind('\n');
 				text.resize(lastEnd == std::string::npos ? 0 : lastEnd + 1);
 			}
@@ -282,8 +283,9 @@ namespace GameLighting
 				// session says so first (ShaderText::AddOnLoadedPerLog, its first MiB: the feature lines come at its plugin load); a log that
 				// says neither leaves it to the files: the feature's .ini in Shaders\Features at a version it loads, and not switched off at boot
 				const bool  code = read == Detail::Read::kWhole && ShaderText::HasCode(text);
-				const auto  head = a_csLog.empty() ? std::nullopt : Detail::ReadHead(a_csLog, std::size_t{ 1 } << 20);
-				const auto  perLog = head ? ShaderText::AddOnLoadedPerLog(*head) : std::nullopt;
+				bool        cut = false;
+				const auto  head = a_csLog.empty() ? std::nullopt : Detail::ReadHead(a_csLog, std::size_t{ 1 } << 20, cut);
+				const auto  perLog = head ? ShaderText::AddOnLoadedPerLog(*head, cut) : std::nullopt;
 				std::string ini;
 				const auto  iniRead = Detail::ReadWhole(root / "Data/Shaders/Features/InverseSquareLighting.ini", ini);
 				shaderUnread = shaderUnread || iniRead == Detail::Read::kUnread;
@@ -310,6 +312,16 @@ namespace GameLighting
 		out.enb = enb.value_or(false);
 		out.lighting = Decide(out.communityShaders, out.enb);
 		return out;
+	}
+
+	// whether the shader mod still casts local shadows itself, asked again after a loading screen (Detail::ShadowSystem off its saved
+	// settings). Only a yes is ever asked again: its shadow hooks go in at the game's start, so one switched on since counts from the next
+	[[nodiscard]] inline bool ShadowSystemStill()
+	{
+		std::error_code ec;
+		const auto      root = std::filesystem::current_path(ec);
+		bool            unread = false;
+		return !ec && Detail::ShadowSystem(root, unread);
 	}
 
 	// the files alone judge the add-on (a carrier that hands no log)

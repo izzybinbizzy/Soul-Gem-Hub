@@ -394,12 +394,14 @@ namespace Plugin
 		}
 	}
 
-	void ShowTestPage(bool a_open)
+	bool ShowTestPage(bool a_open)
 	{
-		gTestOpen = a_open;
-		if (gTestWindow) {
-			gTestWindow->IsOpen = a_open;
+		if (!gTestWindow) {
+			return false;
 		}
+		gTestOpen = a_open;
+		gTestWindow->IsOpen = a_open;
+		return true;
 	}
 
 	void RegisterMenu()

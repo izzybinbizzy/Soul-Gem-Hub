@@ -119,7 +119,9 @@ namespace Plugin
 			const int v = static_cast<int>(std::clamp(*value, -100000.0, 100000.0));  // finite (Number); in range before the cast
 			if (!handback && key == "menuPage") {
 				auto shown = DevBenchGlue::OnMainThread([v]() {
-					ShowTestPage(v > 0);
+					if (!ShowTestPage(v > 0)) {
+						return DevBenchGlue::Refusal("menuPage needs SKSE Menu Framework's window");
+					}
 					return json{ { "ok", true }, { "setting", "menuPage" }, { "saved", false }, { "menuPage", v > 0 } };
 				});
 				return shown ? *shown : DevBenchGlue::NotRunYet("soulgemhub.control action=set setting=menuPage with the same value (inspect does not say whether the page is open)");

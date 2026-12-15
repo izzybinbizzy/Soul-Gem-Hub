@@ -33,7 +33,7 @@ namespace Plugin
 		// Community Shaders writes its log to the same folder as every SKSE plugin: its own word on loading the 1.4.6 add-on
 		const auto logs = SKSE::log::log_directory();
 		const auto found = GameLighting::Read(logs ? *logs / "CommunityShaders.log" : std::filesystem::path{});
-		gShaderFiles = found.shaderAddOn || found.shaderInLightLimitFix;
+		gShaderFiles = found.shaderAddOn || found.shaderAddOnOff || found.shaderInLightLimitFix;
 		gCsLoaded = found.communityShaders;
 		gShadowSystem = found.shadowSystem;
 		gInverseSquare = found.inverseSquare;
@@ -46,6 +46,18 @@ namespace Plugin
 		for (const auto& warning : lines.warnings) {
 			SKSE::log::warn("{}", warning);
 		}
+	}
+
+	// a player who switched the shader mod's local shadows off and saved: from here on our lights are plain ones, or those past the game's
+	// four shadow slots would go dark. Returns whether it changed
+	bool ReadShadowSystemAgain()
+	{
+		if (!gShadowSystem.load() || GameLighting::ShadowSystemStill()) {
+			return false;
+		}
+		gShadowSystem = false;
+		SKSE::log::info("lighting: the shader mod's local light shadows are switched off - our lights go without them from here on");
+		return true;
 	}
 
 	Lighting LightingFound()

@@ -1945,6 +1945,7 @@ namespace Plugin
 					static_cast<void>(Later("main menu", []() { DropGemLights(false); }));
 				} else if (a_event && !a_event->opening && menu == RE::LoadingMenu::MENU_NAME) {
 					static_cast<void>(Later("loading screen", []() {
+						static_cast<void>(ReadShadowSystemAgain());
 						DropAll(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]);
 						// the scene's lists are empty: what hangs on a gem still loaded is read again, and a light its owner puts back goes out anew
 						for (auto& [id, gem] : gNearGems) {
