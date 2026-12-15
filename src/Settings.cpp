@@ -164,20 +164,16 @@ namespace Plugin
 			std::scoped_lock l{ gLock };
 			Gems::WriteSettings(gS, out);
 		}
-		const std::string tmp = std::string(kPath) + ".tmp";
-		std::error_code   ec;
+		std::error_code ec;
 		std::filesystem::create_directories(std::filesystem::path(kPath).parent_path(), ec);
-		if (const int cause = SettingsFile::WriteText(tmp, out.str(), true); cause != 0) {
+		const int cause = SettingsFile::Save(kPath, out.str(), gSettingsAbsent);
+		if (cause == EEXIST) {
+			gUnread = true;
+			SKSE::log::warn("settings: {} was made after the game started and was never read - it is left as it is, nothing is saved this session", kPath);
+		} else if (cause != 0) {
 			SKSE::log::warn("settings: {} could not be written ({})", kPath, SettingsFile::Cause(cause));
-			std::filesystem::remove(tmp, ec);
-			return false;
 		}
-		if (std::filesystem::rename(tmp, kPath, ec); ec) {
-			SKSE::log::warn("settings: {} could not be replaced ({})", kPath, ec.message());
-			std::filesystem::remove(tmp, ec);
-			return false;
-		}
-		return true;
+		return cause == 0;
 	}
 
 	Gems::Settings SettingsNow()

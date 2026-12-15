@@ -112,13 +112,17 @@ namespace SettingsFile
 			if (oddZero == 0 && evenZero >= 4 && unitAt('\0', '=')) {
 				return Order::kBig;
 			}
-			// one short line ("A=1" with no end of line): every unit a plain letter, its = between a key and a value
+			// one short line with no end of line: every unit a plain letter, and an = between a key and a value ("A=1") or a section's
+			// brackets round it ("[S]")
 			const std::size_t units = a_bytes.size() / 2;
 			const auto        inside = a_bytes.substr(2, units > 2 ? a_bytes.size() - 4 : 0);
-			if (evenZero == 0 && oddZero == units && inside.find('=') != std::string_view::npos) {
+			const auto        line = [&](std::size_t a_low) {
+				return units > 2 && (inside.find('=') != std::string_view::npos || (a_bytes[a_low] == '[' && a_bytes[a_bytes.size() - 2 + a_low] == ']'));
+			};
+			if (evenZero == 0 && oddZero == units && line(0)) {
 				return Order::kLittle;
 			}
-			if (oddZero == 0 && evenZero == units && inside.find('=') != std::string_view::npos) {
+			if (oddZero == 0 && evenZero == units && line(1)) {
 				return Order::kBig;
 			}
 			return Order::kNone;
@@ -491,6 +495,17 @@ namespace SettingsFile
 		}
 		if (cause != 0) {
 			std::filesystem::remove(temp, ec);
+		}
+		return cause;
+	}
+
+	// a menu's save of a settings file. a_fresh: this session's read found no file there (a first start), so one there by now was made by
+	// someone else since and was never read: it is kept, and the save refused with EEXIST. The first save that lands ends that
+	[[nodiscard]] inline int Save(const std::filesystem::path& a_path, std::string_view a_text, std::atomic_bool& a_fresh)
+	{
+		const int cause = WriteText(a_path, a_text, true, !a_fresh.load(std::memory_order_relaxed));
+		if (cause == 0) {
+			a_fresh.store(false, std::memory_order_relaxed);
 		}
 		return cause;
 	}

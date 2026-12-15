@@ -205,7 +205,7 @@ namespace Plugin
 
 	void OfferToDevBench()
 	{
-		auto* devbench = DevBenchAPI::GetDevBenchInterface001();
+		auto* devbench = DevBenchGlue::Interface();
 		if (!devbench) {
 			SKSE::log::info("[DEVBENCH] DevBench is not in this load order");
 			return;
