@@ -1394,6 +1394,23 @@ namespace Plugin
 			}
 		}
 
+		// a_light's front axis (its X column) kept straight down whatever way its gem lies, as Creatures turns its own. The game draws an omni
+		// shadow as two halves that meet on the plane square to that axis (Signatures 231, 232): on a gem lying askew that plane runs over
+		// the ground a few units under the light and leaves false shadows where the halves meet. Main thread
+		void FaceDown(RE::NiLight* a_light)
+		{
+			static const RE::NiMatrix3 down{ RE::NiPoint3{ 0.0f, 0.0f, 1.0f }, RE::NiPoint3{ 0.0f, 1.0f, 0.0f }, RE::NiPoint3{ -1.0f, 0.0f, 0.0f } };
+			const auto*                parent = a_light->parent;
+			if (!parent) {
+				return;
+			}
+			const auto local = parent->world.rotate.Transpose() * down;
+			if (a_light->local.rotate != local) {
+				a_light->local.rotate = local;
+				a_light->world.rotate = down;
+			}
+		}
+
 		[[nodiscard]] bool Make(Kept& a_kept, RE::NiNode* a_root, RE::ShadowSceneNode* a_scene, const Gems::Settings& a_s)
 		{
 			auto* light = CloneLight();
@@ -1405,6 +1422,7 @@ namespace Plugin
 			a_kept.light.reset(light);
 			a_kept.root.reset(a_root);
 			Follow(a_kept, a_s);
+			FaceDown(light);
 			RE::NiUpdateData update{};
 			light->Update(update);
 			auto* bs = AddToScene(a_scene, light, ShadowSystem());
@@ -2229,11 +2247,16 @@ namespace Plugin
 
 	void WatchGems()
 	{
-		// a gem glows over its whole body: its own light's shadow leaves the gem out, and what stands around it casts
+		// a gem glows over its whole body: its own light's shadow leaves the gem out, and what stands around it casts. A gem that rolled
+		// since its last shadow is turned down again here, for the next one
 		ShadowCut::Install([](const RE::BSLight* a_light) {
 			static const RE::BSFixedString name{ kName };
-			const auto*                    light = a_light->light.get();
-			return light && light->name == name ? ShadowCut::OwnerOf(light) : ShadowCut::Parts{};
+			auto*                          light = a_light->light.get();
+			if (!light || light->name != name) {
+				return ShadowCut::Parts{};
+			}
+			FaceDown(light);
+			return ShadowCut::OwnerOf(light);
 		});
 		gMainThread = REX::W32::GetCurrentThreadId();
 		static Watch watch;
