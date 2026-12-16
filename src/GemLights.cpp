@@ -1634,6 +1634,8 @@ namespace Plugin
 					if (n.relit) {
 						tracked.looks = 0;  // its other lights are read and put out again
 						tracked.relit = true;
+					} else {
+						tracked.hadModel = false;  // a new model is on its way: waited for, though this gem (or one of its id before it) had one
 					}
 					gWaitLooks = kWaitLooks;
 				}
@@ -1733,8 +1735,8 @@ namespace Plugin
 				if (gem.root.get() != root) {
 					gem = {};
 					gem.root.reset(root);
-					gem.hadModel = true;
 				}
+				gem.hadModel = true;
 				// a gem that holds our light already counts as a fifth nearer, so two gems at the MaxLights() edge do not swap lights
 				const auto held = gKept.find(id);
 				const bool lit = held != gKept.end() && held->second.light && held->second.root.get() == root;
