@@ -34,6 +34,7 @@
 #include "Plugin.h"
 #include "Po3Tweaks.h"
 #include "SceneTakeOff.h"
+#include "ShadowCut.h"
 
 #include "FrameCost.h"
 
@@ -2228,6 +2229,12 @@ namespace Plugin
 
 	void WatchGems()
 	{
+		// a gem glows over its whole body: its own light's shadow leaves the gem out, and what stands around it casts
+		ShadowCut::Install([](const RE::BSLight* a_light) {
+			static const RE::BSFixedString name{ kName };
+			const auto*                    light = a_light->light.get();
+			return light && light->name == name ? ShadowCut::OwnerOf(light) : ShadowCut::Parts{};
+		});
 		gMainThread = REX::W32::GetCurrentThreadId();
 		static Watch watch;
 		if (auto* ui = RE::UI::GetSingleton()) {
