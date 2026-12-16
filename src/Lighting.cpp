@@ -20,8 +20,9 @@ namespace Plugin
 	namespace
 	{
 		std::atomic<Lighting> gFound{ Lighting::kVanilla };
-		std::atomic<bool>     gShaderFiles{ false };  // an inverse square shader file is in Data (it counts only with the DLL)
-		std::atomic<bool>     gCsLoaded{ false };     // CommunityShaders.dll loaded: Light Limit Fix reads every light's first words
+		std::atomic<bool>     gShaderFiles{ false };   // an inverse square shader file is in Data (it counts only with the DLL)
+		std::atomic<bool>     gShadowSystem{ false };  // the shader mod gives many lights a shadow of their own
+		std::atomic<bool>     gCsLoaded{ false };      // CommunityShaders.dll loaded: Light Limit Fix reads every light's first words
 		std::atomic<bool>     gInverseSquare{ false };
 		std::atomic<bool>     gEnbRunning{ false }, gEnbFiles{ false };
 		std::atomic<bool>     gRead{ false };  // ReadLighting ran: before it nothing was looked at
@@ -29,9 +30,14 @@ namespace Plugin
 
 	void ReadLighting()
 	{
-		const auto found = GameLighting::Read();
-		gShaderFiles = found.shaderAddOn || found.shaderInLightLimitFix;
+		// Community Shaders writes its log to the same folder as every SKSE plugin: its own word on loading the 1.4.6 add-on
+		const auto logs = SKSE::log::log_directory();
+		const auto found = GameLighting::Read(logs ? *logs / "CommunityShaders.log" : std::filesystem::path{});
+		gShaderFiles = found.shaderAddOn || found.shaderAddOnOff || found.shaderInLightLimitFix;
 		gCsLoaded = found.communityShaders;
+		// not on VR: the step that leaves the glowing thing out of its own light's shadow is not there (ShadowCut.h), so a shadow light would
+		// be walled in by the very thing it glows from
+		gShadowSystem = found.shadowSystem && !REL::Module::IsVR();
 		gInverseSquare = found.inverseSquare;
 		gEnbRunning = found.enb;
 		gEnbFiles = found.enbFilesLeft;
@@ -43,6 +49,22 @@ namespace Plugin
 			SKSE::log::warn("{}", warning);
 		}
 	}
+
+	// a player who switched the shader mod's local shadows off and saved: from here on our lights are plain ones, or those past the game's
+	// four shadow slots would go dark. Returns whether it changed
+	bool ReadShadowSystemAgain()
+	{
+		if (!gShadowSystem.load() || GameLighting::ShadowSystemStill()) {
+			return false;
+		}
+		gShadowSystem = false;
+		SKSE::log::info("lighting: the shader mod's local light shadows are switched off - our lights go without them from here on");
+		return true;
+	}
+
+	// the same question as a menu closes, asked only once the shader mod's settings were saved since: our lights in the scene are made again
+	// at once, not only behind the next loading screen
+	bool ShadowSystemSwitchedOff() { return gShadowSystem.load() && GameLighting::SettingsSaved() && ReadShadowSystemAgain(); }
 
 	Lighting LightingFound()
 	{
@@ -62,6 +84,11 @@ namespace Plugin
 	bool LightLimitFix()
 	{
 		return gCsLoaded.load();
+	}
+
+	bool ShadowSystem()
+	{
+		return gShadowSystem.load();
 	}
 
 	std::string LightingReport()

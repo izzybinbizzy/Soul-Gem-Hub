@@ -378,6 +378,30 @@ namespace Plugin
 			}
 			TextColored(kMuted, "%s", Fill(T("Gems lit nearby: {}"), std::to_string(GemLightCount())).c_str());
 		}
+
+		// devbench only, never saved: the settings page in a window of its own for a test's picture
+		std::atomic<bool>                          gTestOpen{ false };
+		SKSEMenuFramework::Model::WindowInterface* gTestWindow = nullptr;
+
+		void __stdcall DrawTestWindow()
+		{
+			SetNextWindowPos(ImVec2(40.0f, 20.0f), ImGuiCond_Always);
+			SetNextWindowSize(ImVec2(820.0f, 1040.0f), ImGuiCond_Always);
+			if (Begin("Illuminated - Soul Gem Hub (test)", nullptr, ImGuiWindowFlags_NoCollapse) && gTestOpen.load()) {
+				Guarded("menu test page", [] { RenderPage(); });
+			}
+			End();
+		}
+	}
+
+	bool ShowTestPage(bool a_open)
+	{
+		if (!gTestWindow) {
+			return false;
+		}
+		gTestOpen = a_open;
+		gTestWindow->IsOpen = a_open;
+		return true;
 	}
 
 	void RegisterMenu()
@@ -387,11 +411,12 @@ namespace Plugin
 			SKSE::log::warn("SKSE Menu Framework is not installed or did not load, so there is no settings page; the settings file still applies");
 			return;
 		}
-		// on the main thread, where the page names are read off the game's translator
+		// on the main thread, once the translation file has been read there
 		Translation::WhenReady([]() {
 			SKSEMenuFramework::SetSection(Translation::MenuName("Illuminated - Soul Gem Hub"));
 			SKSEMenuFramework::AddSectionItem(Translation::MenuName("Settings"), RenderSettings);
 		});
+		gTestWindow = SKSEMenuFramework::AddWindow(DrawTestWindow, false);
 		SKSE::log::info("settings page added to SKSE Menu Framework {}", SKSEMenuFramework::GetMenuFrameworkVersion());
 	}
 }

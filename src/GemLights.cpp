@@ -34,6 +34,7 @@
 #include "Plugin.h"
 #include "Po3Tweaks.h"
 #include "SceneTakeOff.h"
+#include "ShadowCut.h"
 
 #include "FrameCost.h"
 
@@ -102,17 +103,19 @@ namespace Plugin
 		}
 
 		// a light already attached and updated once, registered as ReLight registers its own: dynamic, kept inside its cell (portal
-		// strict), lighting land and water too, never a shadow caster (shadows from lights are the shader mod's job)
-		[[nodiscard]] RE::BSLight* AddToScene(RE::ShadowSceneNode* a_scene, RE::NiPointLight* a_light)
+		// strict), lighting land and water too. A shadow light where the shader mod gives many lights a shadow of their own; anywhere
+		// else the game's few slots stay free for the spell mods' hand shadows
+		[[nodiscard]] RE::BSLight* AddToScene(RE::ShadowSceneNode* a_scene, RE::NiPointLight* a_light, bool a_shadow)
 		{
 			RE::ShadowSceneNode::LIGHT_CREATE_PARAMS params{};
 			params.dynamic = true;
-			params.shadowLight = false;
+			params.shadowLight = a_shadow;
 			params.portalStrict = true;
 			params.affectLand = true;
 			params.affectWater = true;
 			params.neverFades = true;
-			params.fov = 90.0f;
+			// in radians, read only for a shadow light (AddLight, Signatures 106326): two pi, so the gem's shadow falls all round it
+			params.fov = a_shadow ? 6.2831855f : 90.0f;
 			params.falloff = 1.0f;
 			params.nearDistance = 5.0f;
 			params.depthBias = 1.0f;
@@ -919,7 +922,7 @@ namespace Plugin
 		}
 
 		// New Filled Soul Gems (Nexus 118160) dresses the game's gem models in its pink through three texture sets: on the filled gems
-		// (its main file) or on the empty ones (its optional New Empty file). His checklist 574 "a": the menu moves that look between
+		// (its main file) or on the empty ones (its optional New Empty file). The menu moves that look between
 		// them, whichever file is installed. Each record's model and the shape its set dresses, as both of its plugins write them
 		struct PinkGem
 		{
@@ -1391,6 +1394,23 @@ namespace Plugin
 			}
 		}
 
+		// a_light's front axis (its X column) kept straight down whatever way its gem lies, as Creatures turns its own. The game draws an omni
+		// shadow as two halves that meet on the plane square to that axis (Signatures 231, 232): on a gem lying askew that plane runs over
+		// the ground a few units under the light and leaves false shadows where the halves meet. Main thread
+		void FaceDown(RE::NiLight* a_light)
+		{
+			static const RE::NiMatrix3 down{ RE::NiPoint3{ 0.0f, 0.0f, 1.0f }, RE::NiPoint3{ 0.0f, 1.0f, 0.0f }, RE::NiPoint3{ -1.0f, 0.0f, 0.0f } };
+			const auto*                parent = a_light->parent;
+			if (!parent) {
+				return;
+			}
+			const auto local = parent->world.rotate.Transpose() * down;
+			if (a_light->local.rotate != local) {
+				a_light->local.rotate = local;
+				a_light->world.rotate = down;
+			}
+		}
+
 		[[nodiscard]] bool Make(Kept& a_kept, RE::NiNode* a_root, RE::ShadowSceneNode* a_scene, const Gems::Settings& a_s)
 		{
 			auto* light = CloneLight();
@@ -1402,9 +1422,14 @@ namespace Plugin
 			a_kept.light.reset(light);
 			a_kept.root.reset(a_root);
 			Follow(a_kept, a_s);
+			FaceDown(light);
 			RE::NiUpdateData update{};
 			light->Update(update);
-			auto* bs = AddToScene(a_scene, light);
+			auto* bs = AddToScene(a_scene, light, ShadowSystem());
+			// a scene that refuses a shadow light (its shadow lights all taken) still takes the plain one: the gem stays lit
+			if (!bs && ShadowSystem()) {
+				bs = AddToScene(a_scene, light, false);
+			}
 			if (!bs) {
 				a_kept.dimmer.reset();
 				a_root->DetachChild(light);
@@ -1609,6 +1634,8 @@ namespace Plugin
 					if (n.relit) {
 						tracked.looks = 0;  // its other lights are read and put out again
 						tracked.relit = true;
+					} else {
+						tracked.hadModel = false;  // a new model is on its way: waited for, though this gem (or one of its id before it) had one
 					}
 					gWaitLooks = kWaitLooks;
 				}
@@ -1708,8 +1735,8 @@ namespace Plugin
 				if (gem.root.get() != root) {
 					gem = {};
 					gem.root.reset(root);
-					gem.hadModel = true;
 				}
+				gem.hadModel = true;
 				// a gem that holds our light already counts as a fifth nearer, so two gems at the MaxLights() edge do not swap lights
 				const auto held = gKept.find(id);
 				const bool lit = held != gKept.end() && held->second.light && held->second.root.get() == root;
@@ -1939,6 +1966,7 @@ namespace Plugin
 					static_cast<void>(Later("main menu", []() { DropGemLights(false); }));
 				} else if (a_event && !a_event->opening && menu == RE::LoadingMenu::MENU_NAME) {
 					static_cast<void>(Later("loading screen", []() {
+						static_cast<void>(ReadShadowSystemAgain());
 						DropAll(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]);
 						// the scene's lists are empty: what hangs on a gem still loaded is read again, and a light its owner puts back goes out anew
 						for (auto& [id, gem] : gNearGems) {
@@ -1947,12 +1975,23 @@ namespace Plugin
 						}
 						RequestLook(true);
 					}));
-				} else if (a_event && !a_event->opening && gGiveBackWaits.load(std::memory_order_relaxed)) {
-					// the removal queue may have waited out the pause: a fresh set of looks, or one look at the close could miss it
-					static_cast<void>(Later("menu closed", []() {
-						gGiveBackLooks = kWaitLooks;
-						RequestLook(false);
-					}));
+				} else if (a_event && !a_event->opening) {
+					if (gGiveBackWaits.load(std::memory_order_relaxed)) {
+						// the removal queue may have waited out the pause: a fresh set of looks, or one look at the close could miss it
+						static_cast<void>(Later("menu closed", []() {
+							gGiveBackLooks = kWaitLooks;
+							RequestLook(false);
+						}));
+					}
+					if (ShadowSystem()) {
+						// the shader mod's shadows switched off: the lights it would now leave out are made again as plain ones
+						static_cast<void>(Later("shader settings", []() {
+							if (ShadowSystemSwitchedOff()) {
+								DropAll(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]);
+								RequestLook(false);
+							}
+						}));
+					}
 				}
 				return RE::BSEventNotifyControl::kContinue;
 			}
@@ -2210,6 +2249,17 @@ namespace Plugin
 
 	void WatchGems()
 	{
+		// a gem glows over its whole body: its own light's shadow leaves the gem out, and what stands around it casts. A gem that rolled
+		// since its last shadow is turned down again here, for the next one
+		ShadowCut::Install([](const RE::BSLight* a_light) {
+			static const RE::BSFixedString name{ kName };
+			auto*                          light = a_light->light.get();
+			if (!light || light->name != name) {
+				return ShadowCut::Parts{};
+			}
+			FaceDown(light);
+			return ShadowCut::OwnerOf(light);
+		});
 		gMainThread = REX::W32::GetCurrentThreadId();
 		static Watch watch;
 		if (auto* ui = RE::UI::GetSingleton()) {
