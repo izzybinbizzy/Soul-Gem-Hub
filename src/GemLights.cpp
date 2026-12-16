@@ -922,7 +922,7 @@ namespace Plugin
 		}
 
 		// New Filled Soul Gems (Nexus 118160) dresses the game's gem models in its pink through three texture sets: on the filled gems
-		// (its main file) or on the empty ones (its optional New Empty file). His checklist 574 "a": the menu moves that look between
+		// (its main file) or on the empty ones (its optional New Empty file). The menu moves that look between
 		// them, whichever file is installed. Each record's model and the shape its set dresses, as both of its plugins write them
 		struct PinkGem
 		{

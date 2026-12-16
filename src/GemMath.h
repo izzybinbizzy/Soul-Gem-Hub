@@ -277,7 +277,7 @@ namespace Gems
 
 	using Rgb = std::array<std::uint8_t, 3>;
 
-	// a color choice the menu offers for one gem mod's gems (his calls, kHisColors), in Settings::side order
+	// a color choice the menu offers for one gem mod's gems (kHisColors), in Settings::side order
 	enum class ColorChoice : std::uint8_t
 	{
 		kNone,
@@ -327,7 +327,7 @@ namespace Gems
 		Kind             kind{};
 		Rgb              rgb;
 	};
-	// the game's own gems by size, worn as given: MultiLayer Parallax's Vanilla Colors file, his calls over it - only the greater
+	// the game's own gems by size, worn as given: MultiLayer Parallax's Vanilla Colors file with the changes below - only the greater
 	// is blue, the grand the pink-purple of CS Lights for Vayura's greater and grand
 	inline constexpr std::array<Rgb, 6> kGameSetRgb{ { { 215, 176, 255 }, { 194, 137, 255 }, { 165, 81, 255 }, { 114, 125, 255 },
 		{ 220, 130, 255 }, { 156, 103, 255 } } };

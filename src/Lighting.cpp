@@ -35,7 +35,9 @@ namespace Plugin
 		const auto found = GameLighting::Read(logs ? *logs / "CommunityShaders.log" : std::filesystem::path{});
 		gShaderFiles = found.shaderAddOn || found.shaderAddOnOff || found.shaderInLightLimitFix;
 		gCsLoaded = found.communityShaders;
-		gShadowSystem = found.shadowSystem;
+		// not on VR: the step that leaves the glowing thing out of its own light's shadow is not there (ShadowCut.h), so a shadow light would
+		// be walled in by the very thing it glows from
+		gShadowSystem = found.shadowSystem && !REL::Module::IsVR();
 		gInverseSquare = found.inverseSquare;
 		gEnbRunning = found.enb;
 		gEnbFiles = found.enbFilesLeft;

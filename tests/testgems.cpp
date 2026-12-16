@@ -624,7 +624,7 @@ namespace
 		CHECK(SwitchOf(malyn) == GemSwitch::kNamed && !GemLit(malyn, g) && GemLit(GameLook(Kind::kGrand, true), g));
 		g.on = false;
 		CHECK(!GemLit(azura, g));
-		// "Stars" (his checklist 309 / 321 answers): clamped to its range, written back, and only the two stars dimmed and
+		// "Stars": clamped to its range, written back, and only the two stars dimmed and
 		// shortened by it
 		std::stringstream starsIn("Stars=5\n");
 		Settings          st;
