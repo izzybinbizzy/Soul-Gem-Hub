@@ -1725,6 +1725,16 @@ namespace Plugin
 				const auto  it = base ? gGems.find(base) : gGems.end();
 				auto*       model = ref->Get3D();
 				auto*       root = model ? model->AsNode() : nullptr;
+				// its model came, lit by us or not: one that unloads later is no longer waited for
+				gem.hadModel = gem.hadModel || root;
+				// another model than the one its lights were read on: what was put out on the old one went with it, also for a gem that takes no
+				// light now - given back there it would shine where no gem is
+				if (gem.root.get() != root) {
+					const bool had = gem.hadModel;
+					gem = {};
+					gem.root.reset(root);
+					gem.hadModel = had;
+				}
 				// a gem switched off in the menu takes no place among the nearest: a farther one gets the light. A door or a fast
 				// travel leaves the old cell's references here for a moment
 				if (it == gGems.end() || !root || !Gems::GemLit(it->second.look, s) || ref->IsDisabled() || ref->IsDeleted() ||
@@ -1732,11 +1742,6 @@ namespace Plugin
 					(it->second.needsSoul && ref->extraList.GetSoulLevel() == RE::SOUL_LEVEL::kNone)) {
 					continue;
 				}
-				if (gem.root.get() != root) {
-					gem = {};
-					gem.root.reset(root);
-				}
-				gem.hadModel = true;
 				// a gem that holds our light already counts as a fifth nearer, so two gems at the MaxLights() edge do not swap lights
 				const auto held = gKept.find(id);
 				const bool lit = held != gKept.end() && held->second.light && held->second.root.get() == root;
@@ -1935,6 +1940,21 @@ namespace Plugin
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
+		// the shader mod's shadows switched off: the lights it would now leave out are made again as plain ones. Its own window sends no event
+		// of the game as it closes, so a menu's close, a cell's load and her own cell change each ask
+		void AskShadows()
+		{
+			if (!ShadowSystem()) {
+				return;
+			}
+			static_cast<void>(Later("shader settings", []() {
+				if (ShadowSystemSwitchedOff()) {
+					DropAll(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]);
+					RequestLook(false);
+				}
+			}));
+		}
+
 		// what the game announces, each only noted here - the main thread acts: a cell's load (a look) and her own cell change (a walk)
 		class Watch final :
 			public RE::BSTEventSink<RE::TESCellFullyLoadedEvent>,
@@ -1944,6 +1964,7 @@ namespace Plugin
 		public:
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESCellFullyLoadedEvent*, RE::BSTEventSource<RE::TESCellFullyLoadedEvent>*) override
 			{
+				AskShadows();
 				RequestLook(false);  // the nearest again; the Load3D hook has noted every gem it brought
 				return RE::BSEventNotifyControl::kContinue;
 			}
@@ -1951,6 +1972,7 @@ namespace Plugin
 			RE::BSEventNotifyControl ProcessEvent(const RE::BGSActorCellEvent* a_event, RE::BSTEventSource<RE::BGSActorCellEvent>*) override
 			{
 				if (a_event && a_event->flags.get() == RE::BGSActorCellEvent::CellFlag::kEnter) {
+					AskShadows();
 					RequestLook(true);
 				}
 				return RE::BSEventNotifyControl::kContinue;
@@ -1983,15 +2005,7 @@ namespace Plugin
 							RequestLook(false);
 						}));
 					}
-					if (ShadowSystem()) {
-						// the shader mod's shadows switched off: the lights it would now leave out are made again as plain ones
-						static_cast<void>(Later("shader settings", []() {
-							if (ShadowSystemSwitchedOff()) {
-								DropAll(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0]);
-								RequestLook(false);
-							}
-						}));
-					}
+					AskShadows();
 				}
 				return RE::BSEventNotifyControl::kContinue;
 			}

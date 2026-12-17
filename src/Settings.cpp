@@ -74,11 +74,11 @@ namespace Plugin
 		Gems::Settings read;
 		bool           whoMoved = false;
 		const auto     lines = Gems::ReadSettings(in, read, &whoMoved);
+		SetSettings(read);  // in the menu's steps of 5, as every other way in
+		gSettingsTaken = true;
 		if (whoMoved) {
 			SKSE::log::info("settings: the file held the old default of whose light (another mod's lights) with no pick of the player's - it moves to our lights");
 		}
-		SetSettings(read);  // in the menu's steps of 5, as every other way in
-		gSettingsTaken = true;
 		const auto  s = SettingsNow();
 		std::string off;
 		for (std::size_t i = 0; i < Gems::kGemSwitches; ++i) {
