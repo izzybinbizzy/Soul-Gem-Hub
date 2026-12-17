@@ -120,15 +120,39 @@ namespace SettingsFile
 				}
 				return false;
 			};
-			// an = byte that is no whole unit: the setting of a file that is not UTF-16
+			// an = byte that is no whole unit, past the first line (a note: its letters may hold that byte): the setting of a file that is not
+			// UTF-16
 			const auto looseEquals = [a_bytes](std::size_t a_low) {
-				for (std::size_t i = 0; i < a_bytes.size(); ++i) {
+				std::size_t i = 0;
+				while (i + 1 < a_bytes.size() && (a_bytes[i + a_low] != '\n' || a_bytes[i + 1 - a_low] != '\0')) {
+					i += 2;
+				}
+				for (; i < a_bytes.size(); ++i) {
 					if (a_bytes[i] == '=' && (i % 2 != a_low || a_bytes[i + 1 - 2 * a_low] != '\0')) {
 						return true;
 					}
 				}
 				return false;
 			};
+			// a whole line of plain letters with a setting in it, past the first line: two files joined, one of them no UTF-16 (in UTF-16 the end
+			// of a line and the line after it hold zeros)
+			const auto plainSetting = [a_bytes] {
+				for (auto at = a_bytes.find('\n'); at != std::string_view::npos; at = a_bytes.find('\n', at + 1)) {
+					auto line = a_bytes.substr(at + 1, a_bytes.find('\n', at + 1) - at - 1);
+					if (line.starts_with('\0')) {
+						line.remove_prefix(1);
+					}
+					const auto equals = line.find('=');
+					if (equals != std::string_view::npos && equals > 0 && line.size() >= 3 &&
+						std::ranges::all_of(line, [](char a_c) { return (a_c >= ' ' && a_c <= '~') || a_c == '\t' || a_c == '\r'; })) {
+						return true;
+					}
+				}
+				return false;
+			};
+			if (plainSetting()) {
+				return Order::kNone;
+			}
 			const auto unitAt = [a_bytes](char a_first, char a_second) {
 				for (std::size_t i = 0; i + 1 < a_bytes.size(); i += 2) {
 					if (a_bytes[i] == a_first && a_bytes[i + 1] == a_second) {
@@ -156,6 +180,14 @@ namespace SettingsFile
 			// note's mark before it ("; x")
 			const std::size_t units = a_bytes.size() / 2;
 			const auto        inside = a_bytes.substr(2, units > 2 ? a_bytes.size() - 4 : 0);
+			// ... the note may stand behind spaces
+			const auto noted = [a_bytes](std::size_t a_low) {
+				std::size_t i = a_low;
+				while (i < a_bytes.size() && (a_bytes[i] == ' ' || a_bytes[i] == '\t')) {
+					i += 2;
+				}
+				return i < a_bytes.size() && (a_bytes[i] == ';' || a_bytes[i] == '#');
+			};
 			// ... or a file of nothing but spaces and line ends
 			const auto blank = [a_bytes](std::size_t a_low) {
 				for (std::size_t i = a_low; i < a_bytes.size(); i += 2) {
@@ -166,7 +198,7 @@ namespace SettingsFile
 				return true;
 			};
 			const auto line = [&](std::size_t a_low) {
-				return units > 1 && (blank(a_low) || a_bytes[a_low] == ';' || a_bytes[a_low] == '#' || inside.find('=') != std::string_view::npos ||
+				return units > 1 && (blank(a_low) || noted(a_low) || inside.find('=') != std::string_view::npos ||
 										(a_bytes[a_low] == '[' && a_bytes[a_bytes.size() - 2 + a_low] == ']'));
 			};
 			if (evenZero == 0 && oddZero == units && line(0)) {

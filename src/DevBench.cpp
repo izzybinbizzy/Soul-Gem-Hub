@@ -124,7 +124,7 @@ namespace Plugin
 					}
 					return json{ { "ok", true }, { "setting", "menuPage" }, { "saved", false }, { "menuPage", v > 0 } };
 				});
-				return shown ? *shown : DevBenchGlue::NotRunYet("soulgemhub.control action=set setting=menuPage with the same value (inspect does not say whether the page is open)");
+				return shown ? *shown : DevBenchGlue::NotRunYet(nullptr, true);
 			}
 			// the one field, changed under the settings lock - a menu change at the same moment is kept
 			std::function<void(Gems::Settings&)> change;

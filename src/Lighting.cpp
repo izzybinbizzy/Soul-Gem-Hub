@@ -33,7 +33,7 @@ namespace Plugin
 		// Community Shaders writes its log to the same folder as every SKSE plugin: its own word on loading the 1.4.6 add-on
 		const auto logs = SKSE::log::log_directory();
 		const auto found = GameLighting::Read(logs ? *logs / "CommunityShaders.log" : std::filesystem::path{});
-		gShaderFiles = found.shaderAddOn || found.shaderAddOnOff || found.shaderInLightLimitFix;
+		gShaderFiles = found.shaderAddOn || found.shaderAddOnOff || found.shaderAddOnAlone || found.shaderInLightLimitFix;
 		gCsLoaded = found.communityShaders;
 		// not on VR: the step that leaves the glowing thing out of its own light's shadow is not there (ShadowCut.h), so a shadow light would
 		// be walled in by the very thing it glows from
