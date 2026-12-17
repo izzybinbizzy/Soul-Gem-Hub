@@ -82,6 +82,29 @@ namespace SettingsFile
 			if (a_bytes.find('\0') == std::string_view::npos || a_bytes.size() % 2 != 0) {
 				return Order::kNone;
 			}
+			// two files joined, one of them no UTF-16: whole plain lines with a setting in them before the first zero byte, or after the line end
+			// that holds the last one. Only there: between two zeros the letters of a Chinese note may hold a line end's byte and an = sign's
+			const auto plainSettings = [](std::string_view a_part) {
+				if (!std::ranges::all_of(a_part, [](char a_c) { return (a_c >= ' ' && a_c <= '~') || a_c == '\t' || a_c == '\r' || a_c == '\n'; })) {
+					return false;
+				}
+				for (std::size_t at = 0; at < a_part.size();) {
+					const auto end = (std::min)(a_part.find('\n', at), a_part.size());
+					const auto equals = a_part.substr(at, end - at).find('=');
+					if (equals != std::string_view::npos && equals > 0) {
+						return true;
+					}
+					at = end + 1;
+				}
+				return false;
+			};
+			const auto firstZero = a_bytes.find('\0'), lastZero = a_bytes.rfind('\0');
+			const auto head = a_bytes.substr(0, firstZero);
+			const bool little = lastZero % 2 == 1 && a_bytes[lastZero - 1] == '\n';
+			const bool big = lastZero % 2 == 0 && a_bytes[lastZero + 1] == '\n';
+			if (plainSettings(head.substr(0, head.rfind('\n') + 1)) || ((little || big) && plainSettings(a_bytes.substr(lastZero + (little ? 1 : 2))))) {
+				return Order::kNone;
+			}
 			std::size_t evenZero = 0, oddZero = 0;
 			for (std::size_t i = 0; i < a_bytes.size(); ++i) {
 				if (a_bytes[i] == '\0') {
@@ -134,25 +157,6 @@ namespace SettingsFile
 				}
 				return false;
 			};
-			// a whole line of plain letters with a setting in it, past the first line: two files joined, one of them no UTF-16 (in UTF-16 the end
-			// of a line and the line after it hold zeros)
-			const auto plainSetting = [a_bytes] {
-				for (auto at = a_bytes.find('\n'); at != std::string_view::npos; at = a_bytes.find('\n', at + 1)) {
-					auto line = a_bytes.substr(at + 1, a_bytes.find('\n', at + 1) - at - 1);
-					if (line.starts_with('\0')) {
-						line.remove_prefix(1);
-					}
-					const auto equals = line.find('=');
-					if (equals != std::string_view::npos && equals > 0 && line.size() >= 3 &&
-						std::ranges::all_of(line, [](char a_c) { return (a_c >= ' ' && a_c <= '~') || a_c == '\t' || a_c == '\r'; })) {
-						return true;
-					}
-				}
-				return false;
-			};
-			if (plainSetting()) {
-				return Order::kNone;
-			}
 			const auto unitAt = [a_bytes](char a_first, char a_second) {
 				for (std::size_t i = 0; i + 1 < a_bytes.size(); i += 2) {
 					if (a_bytes[i] == a_first && a_bytes[i + 1] == a_second) {

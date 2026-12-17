@@ -61,37 +61,22 @@ namespace ShaderText
 
 		[[nodiscard]] inline Cond Judge(std::string_view a_expr) noexcept
 		{
-			a_expr = TrimFront(a_expr);
-			while (!a_expr.empty() && std::isspace(static_cast<unsigned char>(a_expr.back()))) {
-				a_expr.remove_suffix(1);
-			}
-			// a plain number behind a ! is its opposite ("#if !1", "#if !(0)"); anything else behind one stays a maybe
-			const auto opposite = [](std::string_view a_rest) {
-				const auto c = Judge(a_rest);
-				return c == Cond::kTrue ? Cond::kFalse : (c == Cond::kFalse ? Cond::kTrue : Cond::kMaybe);
-			};
-			if (a_expr.starts_with('!')) {
-				return opposite(a_expr.substr(1));
-			}
-			// a number in brackets is the number: "#if (0)" and "#if ((0))" leave their branch out as "#if 0" does. As many are taken off the
-			// front as off the back, in one pass; "(0) || (1)" keeps the brackets between, and is no plain number below
+			// a number in brackets is the number: "#if (0)" and "#if ((0))" leave their branch out as "#if 0" does; a plain number behind a ! is
+			// its opposite ("#if !1", "#if !(0)"). Both are taken off the front, and as many closing brackets off the back, in one pass;
+			// "(0) || (1)" and "(!1) || (1)" keep the brackets between, and are no plain number below
 			std::size_t opened = 0, closed = 0;
-			while (!a_expr.empty() && (a_expr.front() == '(' || std::isspace(static_cast<unsigned char>(a_expr.front())))) {
+			bool        opposite = false;
+			while (!a_expr.empty() && (a_expr.front() == '(' || a_expr.front() == '!' || std::isspace(static_cast<unsigned char>(a_expr.front())))) {
 				opened += a_expr.front() == '(' ? 1u : 0u;
+				opposite = opposite != (a_expr.front() == '!');
 				a_expr.remove_prefix(1);
 			}
 			while (!a_expr.empty() && (a_expr.back() == ')' || std::isspace(static_cast<unsigned char>(a_expr.back())))) {
 				closed += a_expr.back() == ')' ? 1u : 0u;
 				a_expr.remove_suffix(1);
 			}
-			if (opened != closed) {
+			if (opened != closed || a_expr.empty()) {
 				return Cond::kMaybe;
-			}
-			if (a_expr.empty()) {
-				return Cond::kMaybe;
-			}
-			if (opened > 0 && a_expr.front() == '!') {
-				return opposite(a_expr.substr(1));
 			}
 			// a plain number as the compiler takes one: decimal or 0x hexadecimal, with an optional u / l suffix
 			while (!a_expr.empty() && (a_expr.back() == 'u' || a_expr.back() == 'U' || a_expr.back() == 'l' || a_expr.back() == 'L')) {
@@ -107,7 +92,7 @@ namespace ShaderText
 					return Cond::kMaybe;
 				}
 			}
-			return digits.find_first_not_of('0') == std::string_view::npos ? Cond::kFalse : Cond::kTrue;
+			return (digits.find_first_not_of('0') == std::string_view::npos) != opposite ? Cond::kFalse : Cond::kTrue;
 		}
 
 		struct Frame

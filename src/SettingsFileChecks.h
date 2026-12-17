@@ -19,7 +19,7 @@ namespace SettingsFileChecks
 {
 	using Check = void (*)(bool a_ok, const char* a_what, int a_line);
 
-	inline constexpr int kCount = 74;
+	inline constexpr int kCount = 82;
 
 	// text as UTF-16 with no mark, in either byte order
 	[[nodiscard]] inline std::string Wide(std::u16string_view a_text, bool a_big)
@@ -231,6 +231,12 @@ namespace SettingsFileChecks
 			// UTF-16 with no mark and plain settings after it: two files joined, left as they are
 			SETTINGSFILE_CHECK(SettingsFile::Judge(Wide(u"A=1\n", bigEnd) + "[Settings]\nBrightness=150\n").Unreadable());
 			SETTINGSFILE_CHECK(SettingsFile::Judge(Wide(u"; \u4f60\u597d\nA=1\n", bigEnd) + "Brightness=150\n").Unreadable());
+			// ... as short as they come, and the plain one first
+			SETTINGSFILE_CHECK(SettingsFile::Judge(Wide(u"A=1\n", bigEnd) + "B=2\n").Unreadable());
+			SETTINGSFILE_CHECK(SettingsFile::Judge("B=2\n" + Wide(u"A=1\n", bigEnd)).Unreadable());
+			// a note whose letters hold the bytes of a line end and of an = sign is still a note
+			SETTINGSFILE_CHECK(SettingsFile::Judge(Wide(u";\u4f60\u597d\u4f60\u597d\u4f60\u597d\u4e0a\u4e3d\u4e0a\nA=1\n", bigEnd)).text ==
+							   ";\xE4\xBD\xA0\xE5\xA5\xBD\xE4\xBD\xA0\xE5\xA5\xBD\xE4\xBD\xA0\xE5\xA5\xBD\xE4\xB8\x8A\xE4\xB8\xBD\xE4\xB8\x8A\nA=1\n");
 			// a note alone whose letter holds the byte of an = sign, and one behind a space or a tab
 			SETTINGSFILE_CHECK(SettingsFile::Judge(Wide(u";\u4e3d\n", bigEnd)).state == State::kRead);
 			SETTINGSFILE_CHECK(SettingsFile::Judge(Wide(u" ;x", bigEnd)).text == " ;x");
