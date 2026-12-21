@@ -9,6 +9,7 @@
 #include "GemMath.h"
 #include "Po3TweaksChecks.h"
 #include "SettingsFileChecks.h"
+#include "TranslationText.h"
 
 #include <algorithm>
 #include <array>
@@ -39,7 +40,7 @@ namespace
 #define CHECK(x) Check((x), #x, __LINE__)
 
 	// the fewest checks a whole run makes (raise it when checks are added; lower it only when checks are removed on purpose)
-	constexpr int kFloor = 294 + 16 + AdvancedSettingsChecks::kCount + AdvancedSettingsChecks::kTableCount +
+	constexpr int kFloor = 295 + 16 + AdvancedSettingsChecks::kCount + AdvancedSettingsChecks::kTableCount +
 	                       AdvancedSettingsChecks::kShippedCount + Po3TweaksChecks::kCount + SettingsFileChecks::kCount;
 
 	using namespace Gems;
@@ -1025,6 +1026,8 @@ int main()
 	StarLightPick();
 	Permits();
 	Advanced();
+	// a menu name stays one level whatever slashes and backslashes its translation brings
+	CHECK(TranslationText::MenuName("Configs", "A/B") == "A\\/B" && TranslationText::MenuName("Configs", "A\\/B") == "A\\\\\\/B");
 	Po3TweaksChecks::Run(Check);     // powerofthree's Tweaks: a form key's two spellings, its ini switch, the verdict, both paths
 	SettingsFileChecks::Run(Check);  // a settings file there but unreadable is never "no file"
 	std::printf("%d passed, %d failed\n", gPassed, gFailed);

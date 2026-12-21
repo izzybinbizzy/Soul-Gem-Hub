@@ -66,6 +66,7 @@ namespace Plugin
 		{
 			constexpr std::uint32_t kFlag = 1u << 10;        // InverseSquare
 			constexpr std::uint32_t kInitialised = 1u << 8;  // Light Limit Fix marks every light it makes so
+			constexpr std::uint32_t kLinear = 1u << 11;      // the color is used as it is (LightMath.h)
 
 			void Write(RE::NiLight* a_light, const std::array<std::uint32_t, 2>& a_words) noexcept
 			{
@@ -75,13 +76,13 @@ namespace Plugin
 			// record id - a clone carries 1.0f there) cleared
 			void SetOwn(RE::NiLight* a_light, float a_cutoff) noexcept
 			{
-				Write(a_light, { kFlag | kInitialised, std::bit_cast<std::uint32_t>(std::clamp(a_cutoff, Gems::kLowestCutoff, Gems::kHighestCutoff)) });
+				Write(a_light, { kFlag | kInitialised | kLinear, std::bit_cast<std::uint32_t>(std::clamp(a_cutoff, Gems::kLowestCutoff, Gems::kHighestCutoff)) });
 				a_light->GetLightRuntimeData().ambient.blue = 0.0f;
 			}
-			// the same where Community Shaders draws linear: Initialised alone, no cutoff - an ambient color there reads as flags
+			// the same where Community Shaders draws linear: Initialised and Linear alone, no cutoff - an ambient color there reads as flags
 			void SetOwnLinear(RE::NiLight* a_light) noexcept
 			{
-				Write(a_light, { kInitialised, 0u });
+				Write(a_light, { kInitialised | kLinear, 0u });
 				a_light->GetLightRuntimeData().ambient.blue = 0.0f;
 			}
 		}
