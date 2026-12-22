@@ -755,7 +755,7 @@ namespace Gems
 			return false;
 		}
 		const std::string_view stem(path.data(), path.size() - 4);
-		return std::ranges::none_of(std::array<std::string_view, 8>{ "_n", "_m", "_e", "_g", "_s", "_p", "_em", "_msn" },
+		return std::ranges::none_of(std::array<std::string_view, 9>{ "_n", "_m", "_e", "_g", "_s", "_p", "_em", "_msn", "_normal" },
 			[&](std::string_view a_suffix) { return stem.ends_with(a_suffix); });
 	}
 

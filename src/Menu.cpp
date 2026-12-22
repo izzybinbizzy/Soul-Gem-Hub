@@ -331,7 +331,7 @@ namespace Plugin
 
 			Header(Icon::kBulb, T("Lights"));
 			Switch(T("Soul gem lights"), &Gems::Settings::on,
-				T("Lights every filled soul gem, both stars and the Soul Cairn's gems, each in its own color."));
+				T("Lights every filled soul gem, both stars, the Soul Cairn's gems and the Paragons, each in its own color."));
 			const bool on = SettingsNow().on;
 			{
 				// ended however the block is left, so a caught throw never leaves the next frame disabled

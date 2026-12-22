@@ -9,6 +9,7 @@
 #include "GemMath.h"
 #include "Po3TweaksChecks.h"
 #include "SettingsFileChecks.h"
+#include "TranslationText.h"
 
 #include <algorithm>
 #include <array>
@@ -39,7 +40,7 @@ namespace
 #define CHECK(x) Check((x), #x, __LINE__)
 
 	// the fewest checks a whole run makes (raise it when checks are added; lower it only when checks are removed on purpose)
-	constexpr int kFloor = 294 + 16 + AdvancedSettingsChecks::kCount + AdvancedSettingsChecks::kTableCount +
+	constexpr int kFloor = 296 + 16 + AdvancedSettingsChecks::kCount + AdvancedSettingsChecks::kTableCount +
 	                       AdvancedSettingsChecks::kShippedCount + Po3TweaksChecks::kCount + SettingsFileChecks::kCount;
 
 	using namespace Gems;
@@ -970,6 +971,7 @@ namespace
 		const auto        named = TexturesNamed(std::span(reinterpret_cast<const std::uint8_t*>(nif.data()), nif.size()));
 		CHECK(named.size() == 2 && named[0] == "clutter\\a\\gem.dds" && named[1] == "clutter\\a\\gem_n.dds");
 		CHECK(ColorTexture("textures\\clutter\\a\\gem.dds") && !ColorTexture("clutter\\a\\gem_n.dds") && !ColorTexture("cubemaps\\shinyglass_e.dds") && !ColorTexture("textures\\black.dds"));
+		CHECK(!ColorTexture("clutter\\soulgem\\soulgemcommon_normal.dds"));
 		CHECK(TexturesNamed({}).empty());
 		// a path followed by one 32-126 characters long: that length's first byte is printable (')' for 41), which a scan of
 		// printable runs glued onto the path before it and lost it (the audit's H1, Animated Filled Soul Gems' gem models)
@@ -1025,6 +1027,9 @@ int main()
 	StarLightPick();
 	Permits();
 	Advanced();
+	// a menu name stays one level whatever slashes and backslashes its translation brings
+	CHECK(TranslationText::MenuName("Configs", "A/B") == "A\\/B" && TranslationText::MenuName("Configs", "A\\B") == "A\\B" && TranslationText::MenuName("Configs", "A\\/B") == "A\\\\/B");
+	CHECK(TranslationText::MenuName("Items/Spells", "A/B") == "A/B" && TranslationText::MenuName("Items/Spells", "A\\\\/B") == "Items/Spells" && TranslationText::MenuName("Items/Spells", "/B") == "Items/Spells" && TranslationText::MenuName("Items/Spells", "A/") == "Items/Spells");
 	Po3TweaksChecks::Run(Check);     // powerofthree's Tweaks: a form key's two spellings, its ini switch, the verdict, both paths
 	SettingsFileChecks::Run(Check);  // a settings file there but unreadable is never "no file"
 	std::printf("%d passed, %d failed\n", gPassed, gFailed);
