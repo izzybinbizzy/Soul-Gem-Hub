@@ -325,10 +325,13 @@ namespace Plugin
 			if (!source) {
 				return false;
 			}
-			for (std::uint64_t got = 0; source->DoRead(chunk.data(), chunk.size(), got) == RE::BSResource::ErrorCode::kNone && got > 0;) {
+			std::uint64_t all = 0;
+			for (std::uint64_t got = 0; source->DoRead(chunk.data(), chunk.size(), got) == RE::BSResource::ErrorCode::kNone && got > 0; all += got) {
 				a_take(std::span<const std::uint8_t>(chunk.data(), static_cast<std::size_t>(got)));
 			}
-			return true;
+			// an uncompressed file in an archive with embedded names: its size counts the name in front of it (a length byte and up to 255
+			// more), which the game steps past as it opens the file (Signatures 69650)
+			return all + 256 >= source->totalSize;
 		}
 
 		// a texture's fingerprint, once per file: the permission block and the picture rows each ask for it
@@ -1035,22 +1038,27 @@ namespace Plugin
 			if (now > 1 || (now == 1 && !pinkNow)) {
 				return false;
 			}
-			if (!a_on || (pinkNow && array[0].textureSet == gPink.sets[a_gem.set])) {
+			// a plain gem gets its array too, at data load before any model loads: the menu's pick never turns a null pointer a loader has
+			// read into a count of one
+			if ((!a_on && array) || (pinkNow && array[0].textureSet == gPink.sets[a_gem.set])) {
 				count.store(a_on ? 1 : 0, std::memory_order_release);
 				return true;
 			}
 			// never an entry a loader may be reading: each dress a fresh array (a few bytes kept per menu change)
-			array = static_cast<RE::TESModelTextureSwap::AlternateTexture*>(RE::calloc(1, sizeof(RE::TESModelTextureSwap::AlternateTexture)));
-			if (!array) {
+			// laid out as the game's own: the count stands in the 8 bytes before the first entry, and the record frees from there (Signatures 14833)
+			auto* block = static_cast<std::uint64_t*>(RE::calloc(1, sizeof(std::uint64_t) + sizeof(RE::TESModelTextureSwap::AlternateTexture)));
+			if (!block) {
 				return false;
 			}
+			*block = 1;
+			array = reinterpret_cast<RE::TESModelTextureSwap::AlternateTexture*>(block + 1);
 			count.store(0, std::memory_order_release);
 			array[0].textureSet = gPink.sets[a_gem.set];
 			array[0].index3D = 0;
 			array[0].name3D = a_gem.shape;
 			// published only once the entry is whole: a loader that read the old count may follow the new pointer
 			std::atomic_ref<RE::TESModelTextureSwap::AlternateTexture*>(swap->alternateTextures).store(array, std::memory_order_release);
-			count.store(1, std::memory_order_release);
+			count.store(a_on ? 1 : 0, std::memory_order_release);
 			return true;
 		}
 
@@ -1495,13 +1503,14 @@ namespace Plugin
 					out->made = MadeWith(bs);
 					out->restricted = bs->objectNode.get();
 					SceneTakeOff::TakeOff(a_scene, RE::NiPointer<RE::BSLight>(bs));
+					gGiveBackLooks = kWaitLooks;  // a light the scene keeps refusing may have used them up
 				}
 			}
 			a_gem.relit = false;
 		}
 
 		// each as it was - only while the gem still wears that model: a light of an old model would come back as a ghost
-		// true when one could not go back yet: its removal is still queued, and a light added before that runs stays dark
+		// true when one could not go back yet: its removal is still queued (a light added before that runs stays dark), or the scene refused it
 		[[nodiscard]] bool GiveBack(TrackedGem& a_gem, RE::ShadowSceneNode* a_scene)
 		{
 			bool waiting = false;
@@ -1523,7 +1532,11 @@ namespace Plugin
 							break;
 						}
 					}
-					a_scene->AddLight(light, params);
+					// refused (a shadow light while every shadow place is taken): kept, and tried again once places are free
+					if (!a_scene->AddLight(light, params)) {
+						waiting = true;
+						return false;
+					}
 				}
 				return true;
 			});
@@ -1681,7 +1694,7 @@ namespace Plugin
 						}
 						waits = GiveBack(gem, scene) || waits;
 					}
-					if (GiveBackAgain(waits)) {
+					if (GiveBackAgain(waits) || !gDisplaysAgain.empty()) {
 						LookAgainSoon();
 					}
 					gPutOutNow = 0;
@@ -2421,7 +2434,7 @@ namespace Plugin
 			const auto& p = kept.light->world.translate;
 			const auto  rgb = Gems::ColorAt(kept.gem->look, s);  // the color it wears now (the menu's color choices)
 			lights.push_back({ { "ref", std::format("0x{:08X}", id) }, { "family", std::string(Gems::FamilyName(kept.gem->look.family)) },
-				{ "kind", static_cast<int>(kept.gem->look.kind) }, { "rgb", { rgb[0], rgb[1], rgb[2] } }, { "fade", d.fade }, { "radius", d.radius.x }, { "pulseRun", kept.dimmer != nullptr },
+				{ "kind", static_cast<int>(kept.gem->look.kind) }, { "rgb", { rgb[0], rgb[1], rgb[2] } }, { "fade", d.fade }, { "radius", d.radius.x }, { "pulseRun", kept.dimmer != nullptr && s.pulse },
 				{ "at", { std::round(p.x), std::round(p.y), std::round(p.z) } } });
 		}
 		nlohmann::json families = nlohmann::json::object(), blocked = nlohmann::json::object();

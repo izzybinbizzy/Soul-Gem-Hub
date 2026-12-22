@@ -45,7 +45,7 @@ target("SoulGemHub", function()
     set_warnings("allextra", "error")
 end)
 
--- the game-free part (src/GemMath.h), tested without the game: xmake build testgems && xmake run testgems
+-- the game-free part (src/GemMath.h), tested without the game: xmake build testgems, then testgems.exe run from this folder
 -- (PC Runner\plugin build.py builds and runs it, then again under clang's address + undefined-behavior checkers)
 target("testgems", function()
     set_kind("binary")
